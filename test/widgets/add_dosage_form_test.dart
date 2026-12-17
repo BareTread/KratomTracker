@@ -547,6 +547,43 @@ void main() {
       return provider;
     }
 
+    testWidgets('large text and a keyboard leave amount and Log reachable',
+        (tester) async {
+      final provider = await partitionSeed();
+      await _pumpForm(tester, provider, preselectedStrainId: 's-b');
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      final field = find.byKey(DoseAmountControl.fieldKey);
+      await tester.enterText(field, '2.25');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final save = find.byKey(const Key('add-dose-save'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(save).dy, lessThanOrEqualTo(320));
+      expect(find.text('Log BASL 2.25g'), findsOneWidget);
+    });
+
+    testWidgets('short landscape can scroll past the ledger header',
+        (tester) async {
+      final provider = await partitionSeed();
+      await _pumpForm(tester, provider);
+      tester.view.physicalSize = const Size(640, 260);
+      await tester.pumpAndSettle();
+      final pick = find.byKey(const Key('dose-strain-s-b'));
+      await tester.scrollUntilVisible(
+        pick, 54,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(pick);
+      await tester.pumpAndSettle();
+      expect(_amountText(tester), '2');
+    });
+
     testWidgets('out-of-stock strains wait behind the Out tab',
         (tester) async {
       final provider = await partitionSeed();

@@ -63,7 +63,7 @@ class HomeDayCard extends StatelessWidget {
             day: day,
             isToday: isToday,
             dayDoses: dayDoses,
-            allDoses: provider.dosages,
+            lastDose: provider.latestDose,
             now: now,
           ),
         ],
@@ -82,14 +82,14 @@ class _QuietStatusLine extends StatelessWidget {
     required this.day,
     required this.isToday,
     required this.dayDoses,
-    required this.allDoses,
+    required this.lastDose,
     this.now,
   });
 
   final DateTime day;
   final bool isToday;
   final List<Dosage> dayDoses;
-  final List<Dosage> allDoses;
+  final Dosage? lastDose;
 
   /// Ticking clock so the elapsed figure advances without a dose change.
   final ValueListenable<DateTime>? now;
@@ -119,7 +119,8 @@ class _QuietStatusLine extends StatelessWidget {
   // ── Today ───────────────────────────────────────────────────────────────
 
   Widget _today(BuildContext context, double total, int count) {
-    if (allDoses.isEmpty) {
+    final last = lastDose;
+    if (last == null) {
       return _row(
         context,
         eyebrow: 'Today',
@@ -129,9 +130,6 @@ class _QuietStatusLine extends StatelessWidget {
         ),
       );
     }
-    final last = allDoses.reduce(
-      (a, b) => a.timestamp.isAfter(b.timestamp) ? a : b,
-    );
     Widget figure(DateTime tick) => _figured(
           _elapsedText(tick.difference(last.timestamp)),
           _figureStyle(context.c.textPrimary, 30),
@@ -230,6 +228,16 @@ class _QuietStatusLine extends StatelessWidget {
             ],
           ),
         ),
+        if (isToday &&
+            dayDoses.isNotEmpty &&
+            MediaQuery.sizeOf(context).width >= 360 &&
+            MediaQuery.textScalerOf(context).scale(1) <= 1.15)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 16, 6),
+              child: _DayScale(doses: dayDoses),
+            ),
+          ),
         if (trailing != null) ...[
           const SizedBox(width: 12),
           Padding(
@@ -345,3 +353,92 @@ Text _figured(String text, TextStyle style) {
 }
 
 bool _isUnitLetter(String part) => part.length == 1 && 'ghmd'.contains(part);
+
+/// An overview of the entire day even when its last entry is below the fold.
+/// Wall-clock spacing complements the evenly spaced rows of the vine.
+class _DayScale extends StatelessWidget {
+  const _DayScale({required this.doses});
+  final List<Dosage> doses;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.read<KratomProvider>();
+    final ink = context.c.textTertiary;
+    final marks = <(int, Color)>[];
+    for (final dose in doses) {
+      final t = dose.timestamp.toLocal();
+      final strain = provider.getStrain(dose.strainId);
+      marks.add(
+        (
+          t.hour * 60 + t.minute,
+          strain == null
+              ? ink
+              : legibleStrainColor(
+                  Color(strain.color),
+                  Theme.of(context).brightness,
+                )
+        ),
+      );
+    }
+    return ExcludeSemantics(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CustomPaint(
+            size: const Size(double.infinity, 18),
+            painter: _DayTicks(marks, ink),
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              const Spacer(),
+              for (final hour in ['6a', '12p', '6p'])
+                Expanded(
+                  flex: 2,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      hour,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontSize: 11, color: ink),
+                    ),
+                  ),
+                ),
+              const Spacer(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayTicks extends CustomPainter {
+  const _DayTicks(this.marks, this.ink);
+  final List<(int, Color)> marks;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()..strokeCap = StrokeCap.round;
+    final mid = size.height / 2;
+    for (var i = 0; i <= 24; i++) {
+      final major = i % 6 == 0;
+      pen.color = ink.withValues(alpha: major ? 0.8 : 0.38);
+      final half = major ? 5.0 : 2.0;
+      final x = i * size.width / 24;
+      canvas.drawLine(Offset(x, mid - half), Offset(x, mid + half), pen);
+    }
+    pen.strokeWidth = 3;
+    for (final (minutes, color) in marks) {
+      final x = minutes / 1440 * size.width;
+      pen.color = color;
+      canvas.drawLine(Offset(x, 2), Offset(x, size.height - 2), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DayTicks old) =>
+      old.ink != ink || !listEquals(marks, old.marks);
+}

@@ -67,6 +67,32 @@ void main() {
     expect(summary.warnings.join('\n'), contains('1 dose'));
   });
 
+  test('day index follows local dates, edits and deletes without leaking lists',
+      () async {
+    final provider = await _providerWithFixture();
+    final jan = DateTime(2025);
+    expect(provider.firstDoseDay, jan);
+    final dose = await provider.addDosage(
+      'strain-1', 2.25, DateTime(2025, 1, 1, 1).toUtc(),
+    );
+    final list = provider.getDosagesForDate(jan);
+    expect(list.first.id, dose.id);
+    list.clear();
+    expect(provider.totalForDate(jan), 3.25);
+    expect(provider.latestDose!.id, 'dose-1');
+    await provider.updateDosage(
+      id: dose.id, strainId: 'strain-1', amount: 2.5,
+      timestamp: DateTime(2025, 1, 2),
+    );
+    expect(provider.latestDose!.id, dose.id);
+    expect(provider.totalForDate(jan), 1);
+    await provider.deleteDosage('dose-1');
+    expect(provider.firstDoseDay, DateTime(2025, 1, 2));
+    await provider.deleteStrain('strain-1');
+    expect(provider.latestDose, isNull);
+    expect(provider.firstDoseDay, isNull);
+  });
+
   test('deleting a strain cascades to its dosages', () async {
     final provider = await _providerWithFixture();
 

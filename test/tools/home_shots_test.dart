@@ -217,6 +217,11 @@ void main() {
         await snap(today.name);
         if (today != _Today.live) return;
 
+        await tester.tap(find.byIcon(Icons.notes_rounded).first);
+        await snap('note');
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle();
+
         // FAB menu open.
         await tester.longPress(find.byKey(const Key('home-fab')));
         await snap('fabmenu');

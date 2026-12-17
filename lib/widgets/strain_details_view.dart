@@ -53,7 +53,7 @@ class StrainDetailsView extends StatelessWidget {
                   size: 28,
                 ),
                 title: strain.code,
-                titleColor: legibleStrainColor(
+                titleColor: strainTextColor(
                   Color(strain.color),
                   Theme.of(context).brightness,
                 ),

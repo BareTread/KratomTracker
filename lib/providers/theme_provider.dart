@@ -54,7 +54,7 @@ class ThemeProvider with ChangeNotifier {
   static final ThemeData darkTheme = _build(
     Brightness.dark,
     AppColors.dark,
-    scaffold: const Color(0xFF0D0E0C),
+    scaffold: const Color(0xFF13130F),
     secondary: const Color(0xFF80CBC4),
   );
 
@@ -105,6 +105,7 @@ class ThemeProvider with ChangeNotifier {
       colorScheme: (dark ? const ColorScheme.dark() : const ColorScheme.light())
           .copyWith(
         primary: c.accent,
+        onPrimary: dark ? c.surfaceSunken : Colors.white,
         secondary: secondary,
         surface: c.surfaceRaised,
         surfaceTint: Colors.transparent,
@@ -190,7 +191,7 @@ class ThemeProvider with ChangeNotifier {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? (dark ? c.textPrimary : Colors.white)
+              ? (dark ? c.surfaceSunken : Colors.white)
               : c.textTertiary,
         ),
         trackColor: WidgetStateProperty.resolveWith(

@@ -2,71 +2,98 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/dosage.dart';
 import '../../providers/kratom_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/dose_amount_control.dart' show formatDoseAmount;
+import '../../widgets/sheet_header.dart';
+import '../../widgets/strain_mark.dart';
 import '../../widgets/edit_dosage_form.dart';
 import '../../widgets/undo_snack_bar.dart';
 
 bool _isLoggingAgain = false;
 
 Future<void> showDosageOptions(BuildContext context, Dosage dosage) {
-  return showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: context.c.surfaceRaised,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
+  final strain = context.read<KratomProvider>().getStrain(dosage.strainId);
+  final note = dosage.notes?.trim();
+  final time =
+      DateFormat('EEE d MMM, h:mm a').format(dosage.timestamp.toLocal());
+  return showAppSheet<void>(
+    context,
     builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(top: 8),
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: sheetContext.c.hairline,
-              borderRadius: BorderRadius.circular(2),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SheetHeader(
+              leading: strain == null
+                  ? null
+                  : StrainMark(
+                      shape: resolveLeafShape(strain.icon, strain.code),
+                      color: strainTextColor(
+                        Color(strain.color),
+                        Theme.of(sheetContext).brightness,
+                      ),
+                      size: 28,
+                    ),
+              title:
+                  '${strain?.code ?? 'Unknown strain'} · ${formatDoseAmount(dosage.amount)}g',
+              subtitle: time,
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.replay_outlined),
-            title: const Text('Log again now'),
-            subtitle: const Text(
-              'Add the same strain and amount at the current time',
-            ),
-            onTap: () => logDoseNow(
-              sheetContext,
-              strainId: dosage.strainId,
-              amount: dosage.amount,
-              sheetNavigator: Navigator.of(sheetContext),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Edit Dose'),
-            onTap: () {
-              Navigator.pop(sheetContext);
-              showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: context.c.surfaceRaised,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            if (note != null && note.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Text(
+                  note,
+                  style: TextStyle(
+                    color: sheetContext.c.textSecondary,
+                    fontSize: 16,
+                  ),
                 ),
-                builder: (_) => EditDosageForm(dosage: dosage),
-              );
-            },
-          ),
-          ListTile(
-            leading: Icon(Icons.delete_outline, color: context.c.caution),
-            title: Text('Delete', style: TextStyle(color: context.c.caution)),
-            onTap: () => _deleteWithUndo(context, sheetContext, dosage),
-          ),
-        ],
+              ),
+            const Divider(indent: 20, endIndent: 20),
+            ListTile(
+              leading: const Icon(Icons.replay_outlined),
+              title: const Text('Log again now'),
+              subtitle: const Text(
+                'Add the same strain and amount at the current time',
+              ),
+              onTap: () => logDoseNow(
+                sheetContext,
+                strainId: dosage.strainId,
+                amount: dosage.amount,
+                sheetNavigator: Navigator.of(sheetContext),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Edit Dose'),
+              onTap: () {
+                // A date change can dispose the invoking row while this
+                // sheet is open. The navigator survives both routes.
+                final navigator = Navigator.of(sheetContext);
+                navigator.pop();
+                showAppSheet<void>(
+                  navigator.context,
+                  builder: (_) => EditDosageForm(dosage: dosage),
+                );
+              },
+            ),
+            ListTile(
+              leading:
+                  Icon(Icons.delete_outline, color: sheetContext.c.caution),
+              title: Text(
+                'Delete',
+                style: TextStyle(color: sheetContext.c.caution),
+              ),
+              onTap: () => _deleteWithUndo(sheetContext, dosage),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -77,14 +104,13 @@ Future<void> showDosageOptions(BuildContext context, Dosage dosage) {
 /// delete. Undo re-adds the dose at its original timestamp; the new record
 /// gets a fresh ID, which nothing keys on.
 Future<void> _deleteWithUndo(
-  BuildContext context,
   BuildContext sheetContext,
   Dosage dosage,
 ) async {
-  final provider = context.read<KratomProvider>();
-  // Capture the messenger while the row context is definitely alive: the
+  final provider = sheetContext.read<KratomProvider>();
+  // Capture the messenger before dismissing the sheet. The
   // undo callback can fire after the page beneath has been swiped away.
-  final messenger = ScaffoldMessenger.of(context);
+  final messenger = ScaffoldMessenger.of(sheetContext);
   final sheetRoute = ModalRoute.of(sheetContext);
   try {
     await provider.deleteDosage(dosage.id);

@@ -76,6 +76,33 @@ List<Map<String, dynamic>> _days({
 }
 
 void main() {
+  testWidgets('a sprig opens its own day with exact amounts and notes',
+      (tester) async {
+    final doses = _days(from: 2, to: 2, perDay: (_) => 1, size: 2.25);
+    doses.single['notes'] = 'journal note';
+    await tester.pumpWidget(_harness(await _provider(doses)));
+    await tester.pumpAndSettle();
+    Future<void> open(int daysAgo) async {
+      final day = addDays(DateTime.now(), -daysAgo);
+      final sprig = find.byKey(ValueKey(
+        'stats-sprig-${day.year}-${day.month}-${day.day}',
+      ),);
+      await tester.ensureVisible(sprig);
+      await tester.pumpAndSettle();
+      await tester.tap(sprig);
+      await tester.pumpAndSettle();
+    }
+
+    await open(2);
+    expect(find.text('2.25g · 1 dose'), findsOneWidget);
+    expect(find.text('journal note'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    await open(1);
+    expect(find.text('No doses recorded'), findsOneWidget);
+    expect(find.text('journal note'), findsNothing);
+  });
+
   testWidgets('a fresh install says so and nothing else', (tester) async {
     await tester.pumpWidget(_harness(await _provider(const [])));
     await tester.pumpAndSettle();

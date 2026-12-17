@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/kratom_provider.dart';
 import '../widgets/add_strain_form.dart';
 import '../domain/strain_usage.dart';
+import '../domain/date_utils.dart';
 import '../models/strain.dart';
 import '../widgets/sheet_header.dart';
 import '../widgets/strain_details_view.dart';
@@ -27,6 +29,25 @@ class StrainsScreen extends StatelessWidget {
         final usageByStrain = <String, StrainUsage>{
           for (final u in usage) u.strain.id: u,
         };
+        // Daily grams, oldest on the left. A single scale across the index
+        // makes one strain's month comparable to another's.
+        final activeDays = <String, List<double>>{};
+        var peak = 0.0;
+        final showDays = MediaQuery.sizeOf(context).width >=
+            150 + MediaQuery.textScalerOf(context).scale(206);
+        if (showDays && provider.dosages.isNotEmpty) {
+          final today = DateTime.now();
+          for (var i = 0; i < 30; i++) {
+            for (final dose in provider.getDosagesForDate(addDays(today, -i))) {
+              if (usageByStrain[dose.strainId]?.strain.inStock != true) {
+                continue;
+              }
+              final grams = activeDays[dose.strainId] ??= List.filled(30, 0.0);
+              grams[i] += dose.amount;
+              if (grams[i] > peak) peak = grams[i];
+            }
+          }
+        }
         final all = provider.strains;
         final rank = <String, int>{
           for (var i = 0; i < all.length; i++) all[i].id: usage.length + i,
@@ -45,6 +66,7 @@ class StrainsScreen extends StatelessWidget {
               SizedBox(height: MediaQuery.of(context).padding.top + 8),
               _Head(
                 strains: strains,
+                showDays: activeDays.isNotEmpty,
                 onAdd: () => _showAddStrainForm(context),
               ),
               Expanded(
@@ -56,18 +78,20 @@ class StrainsScreen extends StatelessWidget {
                           parent: BouncingScrollPhysics(),
                         ),
                         addAutomaticKeepAlives: false,
-                        addRepaintBoundaries: false,
                         itemCount: strains.length,
                         separatorBuilder: (context, index) => Padding(
                           // Indented to the text column so the hairline
                           // starts beside the mark, not under it.
-                          padding: const EdgeInsets.only(left: 66, right: 16),
-                          child: Container(height: 1, color: context.c.hairline),
+                          padding: const EdgeInsets.only(left: 54, right: 16),
+                          child:
+                              Container(height: 1, color: context.c.hairline),
                         ),
                         itemBuilder: (context, index) {
                           final strain = strains[index];
                           return _StrainRow(
                             strain: strain,
+                            days: activeDays[strain.id],
+                            peak: peak,
                             usage: usageByStrain[strain.id],
                             onTap: () => _showStrainDetails(context, strain),
                           );
@@ -82,7 +106,10 @@ class StrainsScreen extends StatelessWidget {
   }
 
   void _showStrainDetails(BuildContext context, Strain strain) {
-    showAppSheet(context, builder: (context) => StrainDetailsView(strain: strain));
+    showAppSheet(
+      context,
+      builder: (context) => StrainDetailsView(strain: strain),
+    );
   }
 
   void _showAddStrainForm(BuildContext context) {
@@ -97,7 +124,12 @@ class _Head extends StatelessWidget {
   final List<Strain> strains;
   final VoidCallback onAdd;
 
-  const _Head({required this.strains, required this.onAdd});
+  final bool showDays;
+  const _Head({
+    required this.strains,
+    required this.onAdd,
+    required this.showDays,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -123,15 +155,30 @@ class _Head extends StatelessWidget {
                 _AddStrainAction(label: 'Add strain', onTap: onAdd),
             ],
           ),
-          if (outOfStock > 0)
-            Text(
-              '$outOfStock out of stock',
-              style: TextStyle(
-                fontFamily: AppType.sans,
-                color: c.textTertiary,
-                fontSize: 14,
-                height: 1.2,
-              ),
+          if (outOfStock > 0 || showDays)
+            Row(
+              children: [
+                if (outOfStock > 0)
+                  Text(
+                    '$outOfStock out of stock',
+                    style: TextStyle(
+                      fontFamily: AppType.sans,
+                      color: c.textTertiary,
+                      fontSize: 14,
+                      height: 1.2,
+                    ),
+                  ),
+                if (showDays) ...[
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      'Daily grams · 30d',
+                      style: TextStyle(color: c.textTertiary, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ],
             ),
         ],
       ),
@@ -144,11 +191,15 @@ class _Head extends StatelessWidget {
 class _StrainRow extends StatelessWidget {
   final Strain strain;
   final StrainUsage? usage;
+  final List<double>? days;
+  final double peak;
   final VoidCallback onTap;
 
   const _StrainRow({
     required this.strain,
     required this.usage,
+    required this.days,
+    required this.peak,
     required this.onTap,
   });
 
@@ -177,76 +228,82 @@ class _StrainRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 64),
+          constraints: const BoxConstraints(minHeight: 72),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             child: Row(
               children: [
                 StrainMark(
                   shape: resolveLeafShape(strain.icon, strain.code),
-                  color: strainColor,
+                  color: legibleStrainColor(strainColor, brightness),
                   size: 26,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Opacity(
-                    opacity: inStock ? 1.0 : 0.55,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              strain.code,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: AppType.sans,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: strainTextColor(
+                                  strainColor,
+                                  brightness,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (showName) ...[
+                            const SizedBox(width: 8),
                             Flexible(
+                              flex: 2,
                               child: Text(
-                                strain.code,
+                                strain.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontFamily: AppType.sans,
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: legibleStrainColor(
-                                    strainColor,
-                                    brightness,
-                                  ),
+                                  color:
+                                      inStock ? c.textPrimary : c.textSecondary,
                                 ),
                               ),
                             ),
-                            if (showName) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                flex: 2,
-                                child: Text(
-                                  strain.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontFamily: AppType.sans,
-                                    fontSize: 15,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        secondLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppType.sans,
+                          fontSize: 13,
+                          height: 1.25,
+                          color: c.textTertiary,
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          secondLine,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppType.sans,
-                            fontSize: 13,
-                            height: 1.25,
-                            color: c.textTertiary,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+                if (inStock && days != null) ...[
+                  const SizedBox(width: 12),
+                  CustomPaint(
+                    size: const Size(90, 26),
+                    painter:
+                        _MonthMarks(days!, peak, c.textSecondary, c.hairline),
+                  ),
+                ],
                 if (!inStock) ...[
                   const SizedBox(width: 8),
                   Text(
@@ -265,6 +322,37 @@ class _StrainRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MonthMarks extends CustomPainter {
+  const _MonthMarks(this.days, this.peak, this.ink, this.track);
+  final List<double> days;
+  final double peak;
+  final Color ink;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 1.8;
+    final baseline = size.height - 1;
+    for (var i = 0; i < 30; i++) {
+      final x = size.width * (29.5 - i) / 30;
+      pen.color = days[i] > 0 ? ink : track;
+      final height = days[i] > 0
+          ? (days[i] / peak * (baseline - 1)).clamp(2.0, baseline)
+          : 0.5;
+      canvas.drawLine(Offset(x, baseline), Offset(x, baseline - height), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MonthMarks old) =>
+      !listEquals(old.days, days) ||
+      old.peak != peak ||
+      old.ink != ink ||
+      old.track != track;
 }
 
 /// First run: two calm lines of orientation and the one accent action the

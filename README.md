@@ -5,10 +5,10 @@ with light and dark themes. All data stays on the device — no account, no netw
 analytics.
 
 - **Package**: `org.kratomtracker.plus`
-- **Current release**: 2.19.0+30 (`pubspec.yaml`, mirrored in
+- **Current release**: 2.20.0+31 (`pubspec.yaml`, mirrored in
   `lib/constants/app_version.dart` and enforced by `test/app_version_test.dart`)
 - **Flutter**: 3.44.x stable, Dart SDK `^3.5.4`
-- **Min Android**: API 23 (6.0)
+- **Min Android**: API 24 (7.0)
 - **Previous release**: [v2.18.1](https://github.com/BareTread/KratomTracker/releases/tag/v2.18.1)
 
 ## What it does
@@ -22,6 +22,19 @@ analytics.
 - **Strains** — around thirty, each with its own colour and leaf shape. Stock tracking.
 - **Stats & reports** — range-aware totals, trajectory and rotation insights, a 30-day
   herbarium, per-strain breakdowns, and CSV/JSON export and import.
+
+## 2.20.0
+
+- Home shows today's doses on a 24-hour scale when space allows. A note mark
+  beside a strain code means you can tap the entry to read the note.
+- Log dose has aligned columns, a check on the selected strain and a two-line
+  layout on narrow screens. Editing the amount updates the Log label directly.
+- Tap a sprig in Stats to see that day's entries, notes and total. The Strains
+  index plots daily grams for the last 30 days on a common scale, today at right.
+- Both themes have stronger contrast for strain codes and primary buttons.
+  Manage separates Clear all data from the backup actions.
+- Home and Stats share an in-memory index of entries by local day. Storage and
+  backup formats are unchanged.
 
 ## 2.19.0
 
@@ -113,9 +126,8 @@ Decided with the user; do not drift back:
   and covered right-aligned amounts.
 - **Headline figure is state-dependent and modest (30px):** today = time since last dose
   (the most important number), past day = that day's total.
-- **Strain colour is clamped for legibility** (`legibleStrainColor`). Small text in the
-  light theme is additionally darkened (`codeColor` in `home_dosage_list.dart`); yellow and
-  white strains sit near 2:1 on cream otherwise.
+- **Strain colour is clamped for legibility** with `legibleStrainColor` for marks and
+  `strainTextColor` for codes. Text keeps its hue and targets 4.5:1 on journal surfaces.
 - **Motion:** each day page plays one staggered reveal (`_Entrance`, one controller per
   page), not on every dose edit. After a log, the new row's strain mark settles once;
   motion honours `AppMotion.reduced`.

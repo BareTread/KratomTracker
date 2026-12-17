@@ -175,7 +175,7 @@ class _StrainFormFieldsState extends State<StrainFormFields> {
                     SwitchListTile(value: _inStock, onChanged: (value) => setState(() { _inStock = value; _stockEdited = true; }), title: const Text('In stock'), subtitle: const Text("Turn off when you don't have it on hand. Keeps the history; drops it below the picker line."), contentPadding: EdgeInsets.zero),
                   ],),
                 ),),
-                Padding(padding: EdgeInsets.fromLTRB(SheetHeader.inset, 12, SheetHeader.inset, 12 + MediaQuery.paddingOf(context).bottom), child: Align(alignment: Alignment.centerRight, child: FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: c.accent, foregroundColor: Theme.of(context).brightness == Brightness.dark ? c.surfaceSunken : c.textPrimary), child: Text(widget.strain == null ? 'Add strain' : 'Save')))),
+                Padding(padding: EdgeInsets.fromLTRB(SheetHeader.inset, 12, SheetHeader.inset, 12 + MediaQuery.paddingOf(context).bottom), child: Align(alignment: Alignment.centerRight, child: FilledButton(onPressed: _save, style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: c.accent, foregroundColor: Theme.of(context).colorScheme.onPrimary), child: Text(widget.strain == null ? 'Add strain' : 'Save')))),
               ],),
             ),
           );

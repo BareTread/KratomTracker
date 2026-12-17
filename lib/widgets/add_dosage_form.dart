@@ -112,7 +112,6 @@ class _AddDosageFormState extends State<AddDosageForm> {
         ? ''
         : _prefillText(provider, _selectedStrainId!);
     _amountController = TextEditingController(text: initial);
-    _amountController.addListener(_onAmountEdited);
     if (_selectedStrainId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
     }
@@ -124,15 +123,9 @@ class _AddDosageFormState extends State<AddDosageForm> {
   @override
   void dispose() {
     _clockTick?.cancel();
-    _amountController.removeListener(_onAmountEdited);
     _amountController.dispose();
     _notesController.dispose();
     super.dispose();
-  }
-
-  void _onAmountEdited() {
-    if (!mounted) return;
-    setState(() {});
   }
 
   /// Only a launch that names a strain selects one. From the FAB nothing is
@@ -192,8 +185,8 @@ class _AddDosageFormState extends State<AddDosageForm> {
         : DateFormat('MMM d, y').format(d);
   }
 
-  String _timeLabel(TimeOfDay t) => MaterialLocalizations.of(context)
-      .formatTimeOfDay(
+  String _timeLabel(TimeOfDay t) =>
+      MaterialLocalizations.of(context).formatTimeOfDay(
         t,
         alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
       );
@@ -247,8 +240,8 @@ class _AddDosageFormState extends State<AddDosageForm> {
 
   Future<void> _pickTime() async {
     if (_saving) return;
-    final seed = _time ??
-        TimeOfDay.fromDateTime(_isNow ? _openedAt : DateTime.now());
+    final seed =
+        _time ?? TimeOfDay.fromDateTime(_isNow ? _openedAt : DateTime.now());
     final picked = await showTimePicker(context: context, initialTime: seed);
     if (picked == null || !mounted) return;
     setState(() {
@@ -299,13 +292,29 @@ class _AddDosageFormState extends State<AddDosageForm> {
   void _selectStrain(String id) {
     if (_saving || _selectedStrainId == id) return;
     unawaited(HapticFeedback.selectionClick());
-    _selectedStrainId = id;
     final next = _prefillText(context.read<KratomProvider>(), id);
-    if (_amountController.text == next) {
-      setState(() {});
-      return;
-    }
-    _amountController.text = next;
+    setState(() {
+      _selectedStrainId = id;
+      if (_amountController.text != next) _amountController.text = next;
+    });
+    // Keep a partially visible pick clear of the pinned header and controls.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _selectedRowKey.currentContext;
+      if (!mounted || row == null) return;
+      final duration =
+          AppMotion.reduced(context) ? Duration.zero : AppMotion.fast;
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        Scrollable.of(row).position.ensureVisible(
+              row.findRenderObject()!,
+              alignmentPolicy: policy,
+              duration: duration,
+              curve: AppMotion.emphasized,
+            );
+      }
+    });
   }
 
   // ---------------------------------------------------------------- save
@@ -406,7 +415,7 @@ class _AddDosageFormState extends State<AddDosageForm> {
     final c = context.c;
     final media = MediaQuery.of(context);
     final inset = media.viewInsets.bottom;
-    final rawMax = media.size.height * 0.9 - inset;
+    final rawMax = (media.size.height - inset) * 0.9;
     final maxHeight = rawMax < 0 ? 0.0 : rawMax;
     final usage = provider.strainUsage;
     final selected = _usageFor(usage, _selectedStrainId);
@@ -426,18 +435,28 @@ class _AddDosageFormState extends State<AddDosageForm> {
             key: _formKey,
             child: LayoutBuilder(
               builder: (context, box) {
-                // The footer keeps its natural height unless the sheet is
-                // squeezed (keyboard plus a large font); then it scrolls on
-                // its own rather than overflow, leaving the ledger a strip.
-                final footerMax = (box.maxHeight * 0.62).clamp(0.0, 640.0);
+                // On short screens the header scrolls with the ledger.
+                // With a keyboard and very little room left, give it all to
+                // the editable controls until the keyboard closes.
+                final short = box.maxHeight < 460;
+                final typing = inset > 0 && box.maxHeight < 400;
+                final footerMax = typing
+                    ? box.maxHeight
+                    : (box.maxHeight * 0.62).clamp(0.0, 640.0);
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _header(c, groups, showOut),
-                    Flexible(child: _ledger(c, groups, showOut)),
-                    Container(height: 1, color: c.hairline),
+                    if (!typing) ...[
+                      if (!short) _header(c, groups, showOut),
+                      Flexible(
+                        child:
+                            _ledger(c, groups, showOut, includeHeader: short),
+                      ),
+                      Container(height: 1, color: c.hairline),
+                    ],
                     ConstrainedBox(
+                      key: const Key('add-dose-footer'),
                       constraints: BoxConstraints(maxHeight: footerMax),
                       child: SingleChildScrollView(
                         primary: false,
@@ -476,32 +495,48 @@ class _AddDosageFormState extends State<AddDosageForm> {
                   ),
                 ),
                 if (hasOut)
-                  _StockSwitch(
-                    outCount: groups.outOfStock.length,
-                    showingOut: showOut,
-                    onChanged: (out) => setState(() => _showOutOfStock = out),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _StockSwitch(
+                      outCount: groups.outOfStock.length,
+                      showingOut: showOut,
+                      onChanged: (out) => setState(() => _showOutOfStock = out),
+                    ),
                   ),
               ],
             ),
             const SizedBox(height: 10),
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Row(
-                children: [
-                  Spacer(),
-                  _ColumnLabel('Last', width: _StrainRow.lastWidth),
-                  _ColumnLabel('30 days', width: _StrainRow.gramsWidth),
-                ],
+            if (!_compactLedger(context))
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'STRAIN',
+                        style: AppType.eyebrow(c.textTertiary)
+                            .copyWith(fontSize: 10, letterSpacing: 1),
+                      ),
+                    ),
+                    const _ColumnLabel('Last', width: _StrainRow.lastWidth),
+                    const _ColumnLabel('30 days', width: _StrainRow.gramsWidth),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
+            const Divider(),
           ],
         ),
       ),
     );
   }
 
-  Widget _ledger(AppColors c, _StrainGroups groups, bool showOut) {
+  Widget _ledger(
+    AppColors c,
+    _StrainGroups groups,
+    bool showOut, {
+    required bool includeHeader,
+  }) {
     final rows = <Widget>[];
     void addRows(List<StrainUsage> items, {required bool dim}) {
       for (final item in items) {
@@ -544,8 +579,11 @@ class _AddDosageFormState extends State<AddDosageForm> {
         key: ValueKey(showOut),
         primary: false,
         shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-        children: rows,
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        children: [
+          if (includeHeader) _header(c, groups, showOut),
+          ...rows,
+        ],
       ),
     );
   }
@@ -691,11 +729,14 @@ class _AddDosageFormState extends State<AddDosageForm> {
           semanticsLabel: 'Time, $_timeChipLabel',
           onTap: _pickTime,
         ),
-        _AgoGroup(
-          isNow: _isNow,
-          active: _ago,
-          onNow: _setNow,
-          onAgo: _setAgo,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: _AgoGroup(
+            isNow: _isNow,
+            active: _ago,
+            onNow: _setNow,
+            onAgo: _setAgo,
+          ),
         ),
       ],
     );
@@ -735,28 +776,27 @@ class _AddDosageFormState extends State<AddDosageForm> {
           ),
         const SizedBox(width: 12),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: ElevatedButton(
-              key: const Key('add-dose-save'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: c.accent.withValues(alpha: 0.38),
-                disabledForegroundColor: Colors.white.withValues(alpha: 0.7),
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                minimumSize: const Size(48, 52),
-                elevation: 0,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+          child: ElevatedButton(
+            key: const Key('add-dose-save'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: c.accent,
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
+              disabledBackgroundColor: c.hairline,
+              disabledForegroundColor: c.textSecondary,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              minimumSize: const Size(48, 52),
+              elevation: 0,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
-              onPressed: ready ? _submit : null,
-              child: Text(
+            ),
+            onPressed: ready ? _submit : null,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _amountController,
+              builder: (context, _, __) => Text(
                 _saveLabel(selected?.strain.code),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontFamily: AppType.sans,
                   fontSize: 15,
@@ -857,7 +897,7 @@ class _AddDosageFormState extends State<AddDosageForm> {
               label: const Text('Add Strain'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: c.accent,
-                foregroundColor: Colors.white,
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 24,
                   vertical: 12,
@@ -889,7 +929,8 @@ class _AddDosageFormState extends State<AddDosageForm> {
     picked.minute,
   );
   // Minute precision: the current minute itself is "now", not ahead.
-  final nowMinute = DateTime(now.year, now.month, now.day, now.hour, now.minute);
+  final nowMinute =
+      DateTime(now.year, now.month, now.day, now.hour, now.minute);
   final ahead = candidate.isAfter(nowMinute);
   return (day: ahead ? addDays(today, -1) : today, rolledBack: ahead);
 }
@@ -975,6 +1016,11 @@ String _gramsLabel(double grams) {
   return '${one.endsWith('.0') ? one.substring(0, one.length - 2) : one}g';
 }
 
+// Keep both the name and the figures when four columns cannot fit.
+bool _compactLedger(BuildContext context) =>
+    MediaQuery.sizeOf(context).width <
+    76 + MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5).scale(280);
+
 /// One ledger line: mark, code, name, then the two facts a pick is made on,
 /// in fixed right-aligned columns so they compare straight down the list.
 class _StrainRow extends StatelessWidget {
@@ -1003,8 +1049,8 @@ class _StrainRow extends StatelessWidget {
     final brightness = Theme.of(context).brightness;
     final leaf = legibleStrainColor(Color(strain.color), brightness);
     final name = strain.name.trim();
-    final showName =
-        name.isNotEmpty && name.toLowerCase() != strain.code.trim().toLowerCase();
+    final showName = name.isNotEmpty &&
+        name.toLowerCase() != strain.code.trim().toLowerCase();
     final last = _lastLabel(usage);
     final grams = _gramsLabel(usage.grams30d);
     final scaler = MediaQuery.textScalerOf(context);
@@ -1025,6 +1071,42 @@ class _StrainRow extends StatelessWidget {
     );
     if (!strain.inStock) semantics.write(', out of stock');
 
+    final compact = _compactLedger(context);
+    final code = Text(
+      strain.code,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontFamily: AppType.sans,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: strainTextColor(Color(strain.color), brightness),
+      ),
+    );
+    final fullName = Text(
+      showName ? name : '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontFamily: AppType.sans,
+        fontSize: 13,
+        color: dim ? c.textTertiary : c.textSecondary,
+      ),
+    );
+    final weight = Text(
+      compact && usage.grams30d > 0 ? '$grams in 30d' : grams,
+      maxLines: 1,
+      textAlign: TextAlign.end,
+      style: figureStyle.copyWith(
+        color: usage.grams30d > 0 ? c.textPrimary : c.textTertiary,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    final recency = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(last, maxLines: 1, softWrap: false, style: figureStyle),
+    );
     return Padding(
       key: anchorKey,
       padding: const EdgeInsets.only(bottom: 2),
@@ -1033,14 +1115,17 @@ class _StrainRow extends StatelessWidget {
         selected: selected,
         label: semantics.toString(),
         excludeSemantics: true,
+        onTap: onTap,
         child: Material(
-          color: selected ? c.surfaceSunken : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: selected
-                ? BorderSide(color: c.textPrimary, width: 1.5)
-                : BorderSide.none,
-          ),
+          animationDuration:
+              AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
+          color: selected
+              ? Color.alphaBlend(
+                  c.accent.withValues(alpha: 0.10),
+                  c.surfaceRaised,
+                )
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(12),
@@ -1048,72 +1133,54 @@ class _StrainRow extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 48),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
-                child: Opacity(
-                  opacity: dim ? 0.6 : 1,
-                  child: Row(
-                    children: [
+                child: Row(
+                  children: [
+                    if (selected)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        color: c.accent,
+                        size: 20,
+                      )
+                    else
                       StrainMark(
                         shape: resolveLeafShape(strain.icon, strain.code),
                         color: leaf,
                         size: 20,
                       ),
-                      const SizedBox(width: 12),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 120),
-                        child: Text(
-                          strain.code,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppType.sans,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: leaf,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
+                    const SizedBox(width: 12),
+                    if (compact) ...[
                       Expanded(
-                        child: Text(
-                          showName ? name : '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppType.sans,
-                            fontSize: 13,
-                            color: c.textTertiary,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [code, if (showName) fullName],
                         ),
                       ),
-                      SizedBox(
-                        width: scaler.scale(lastWidth),
-                        child: Text(
-                          last,
-                          maxLines: 1,
-                          textAlign: TextAlign.end,
-                          overflow: TextOverflow.fade,
-                          softWrap: false,
-                          style: figureStyle,
+                      const SizedBox(width: 6),
+                      Flexible(
+                        fit: FlexFit.tight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            recency,
+                            FittedBox(fit: BoxFit.scaleDown, child: weight),
+                          ],
                         ),
                       ),
+                    ] else ...[
+                      SizedBox(width: scaler.scale(56), child: code),
+                      const SizedBox(width: 8),
+                      Expanded(child: fullName),
+                      SizedBox(width: scaler.scale(lastWidth), child: recency),
                       SizedBox(
                         width: scaler.scale(gramsWidth),
-                        child: Text(
-                          grams,
-                          maxLines: 1,
-                          textAlign: TextAlign.end,
-                          overflow: TextOverflow.fade,
-                          softWrap: false,
-                          style: figureStyle.copyWith(
-                            color: usage.grams30d > 0
-                                ? c.textPrimary
-                                : c.textTertiary,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        child: FittedBox(
+                          alignment: Alignment.centerRight,
+                          fit: BoxFit.scaleDown,
+                          child: weight,
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -1162,15 +1229,15 @@ class _GroupDivider extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
       child: Row(
         children: [
-          Text(
-            label.toUpperCase(),
-            style: AppType.eyebrow(c.textTertiary).copyWith(
-              fontSize: 10,
-              letterSpacing: 1.0,
+          Flexible(
+            child: Text(
+              label.toUpperCase(),
+              style: AppType.eyebrow(c.textTertiary).copyWith(
+                fontSize: 10,
+                letterSpacing: 1.0,
+              ),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(child: Container(height: 1, color: c.hairline)),
         ],
       ),
     );
@@ -1367,7 +1434,7 @@ class _AgoGroup extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(10),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44, minWidth: 40),
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 44),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               alignment: Alignment.center,

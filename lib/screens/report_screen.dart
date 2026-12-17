@@ -6,7 +6,7 @@ import '../domain/date_utils.dart';
 import '../export/csv_export.dart';
 import '../models/dosage.dart';
 import '../widgets/sheet_header.dart';
-import '../widgets/strain_mark.dart';
+import '../widgets/dose_history_row.dart';
 import '../providers/kratom_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dose_amount_control.dart' show formatDoseAmount;
@@ -21,6 +21,14 @@ class ReportScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'Dosage history',
+            maxLines: 1,
+            style: AppType.display(size: 30, color: c.textPrimary),
+          ),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
@@ -41,215 +49,115 @@ class ReportScreen extends StatelessWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              'Dosage history',
-              style: AppType.display(size: 30, color: c.textPrimary),
-            ),
-          ),
           Expanded(
             child: Consumer<KratomProvider>(
-        builder: (context, provider, child) {
-          final dosages = provider.dosages;
-          if (dosages.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'No doses logged yet',
-                      style: TextStyle(
-                        fontFamily: AppType.sans,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: c.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Doses you log on Home appear here, newest first.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: AppType.sans,
-                        color: c.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          final groupedDosages = _groupDosagesByDate(dosages);
-          final dates = groupedDosages.keys.toList();
-          return ListView.builder(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 24),
-            itemCount: dates.length,
-            itemBuilder: (context, index) {
-              final date = dates[index];
-              final dayDosages = groupedDosages[date]!;
-              final total = dayDosages.fold<double>(
-                0, (sum, dosage) => sum + dosage.amount,
-              );
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (index == 0 || _isNewMonth(date, dates[index - 1]))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 28, bottom: 16),
-                        child: Text(
-                          DateFormat('MMMM yyyy').format(date),
-                          style: sectionLabelStyle(context)
-                              .copyWith(color: c.textSecondary, fontSize: 14),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12, bottom: 10),
-                      child: Row(
+              builder: (context, provider, child) {
+                final dosages = provider.dosages;
+                if (dosages.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Text(
-                              DateFormat('EEEE, MMM d').format(date),
-                              style: TextStyle(
-                                fontFamily: AppType.sans,
-                                fontWeight: FontWeight.w600,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                          ),
                           Text(
-                            '${total.toStringAsFixed(1)}g · ${dayDosages.length} ${dayDosages.length == 1 ? 'dose' : 'doses'}',
+                            'No doses logged yet',
                             style: TextStyle(
                               fontFamily: AppType.sans,
-                              fontSize: 12,
-                              color: c.textTertiary,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Doses you log on Home appear here, newest first.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: AppType.sans,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    for (final dosage in dayDosages)
-                      _buildDosageRow(context, dosage, provider),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              );
-            },
-          );
-        },
+                  );
+                }
+
+                final groupedDosages = _groupDosagesByDate(dosages);
+                final dates = groupedDosages.keys.toList();
+                return ListView.builder(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: dates.length,
+                  itemBuilder: (context, index) {
+                    final date = dates[index];
+                    final dayDosages = groupedDosages[date]!;
+                    final total = dayDosages.fold<double>(
+                      0,
+                      (sum, dosage) => sum + dosage.amount,
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (index == 0 || _isNewMonth(date, dates[index - 1]))
+                            Padding(
+                              padding:
+                                  const EdgeInsets.only(top: 28, bottom: 16),
+                              child: Text(
+                                DateFormat('MMMM yyyy').format(date),
+                                style: sectionLabelStyle(context).copyWith(
+                                  color: c.textSecondary,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12, bottom: 10),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    DateFormat('EEEE, MMM d').format(date),
+                                    style: AppType.display(
+                                      size: 23,
+                                      color: c.textPrimary,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${formatDoseAmount(total)}g · ${dayDosages.length} ${dayDosages.length == 1 ? 'dose' : 'doses'}',
+                                  style: TextStyle(
+                                    fontFamily: AppType.sans,
+                                    fontSize: 12,
+                                    color: c.textTertiary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          for (final dosage in dayDosages)
+                            DoseHistoryRow(
+                              dosage: dosage,
+                              onTap: () => _showDosageDetails(
+                                context,
+                                dosage,
+                                provider,
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildDosageRow(
-    BuildContext context,
-    Dosage dosage,
-    KratomProvider provider,
-  ) {
-    final c = context.c;
-    final strain = provider.getStrain(dosage.strainId);
-    final strainColor = strain == null
-        ? c.textSecondary
-        : legibleStrainColor(Color(strain.color), Theme.of(context).brightness);
-    final note = dosage.notes?.trim();
-    const figures = [FontFeature.tabularFigures()];
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: c.hairline)),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showDosageDetails(context, dosage, provider),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 76,
-                    child: Text(
-                      DateFormat('h:mm a').format(dosage.timestamp.toLocal()),
-                      style: TextStyle(
-                        fontFamily: AppType.sans,
-                        fontSize: 13,
-                        color: c.textSecondary,
-                        fontFeatures: figures,
-                      ),
-                    ),
-                  ),
-                  if (strain != null) ...[
-                    StrainMark(
-                      shape: resolveLeafShape(strain.icon, strain.code),
-                      color: strainColor,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            if (strain != null)
-                              Text(
-                                strain.code,
-                                style: TextStyle(
-                                  fontFamily: AppType.sans,
-                                  fontWeight: FontWeight.w600,
-                                  color: strainColor,
-                                ),
-                              ),
-                            Text(
-                              strain?.name ?? 'Unknown strain',
-                              style: TextStyle(
-                                fontFamily: AppType.sans,
-                                color: c.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (note != null && note.isNotEmpty)
-                          Text(
-                            note,
-                            style: TextStyle(
-                              fontFamily: AppType.sans,
-                              fontSize: 12,
-                              color: c.textTertiary,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${formatDoseAmount(dosage.amount)}g',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontFamily: AppType.sans,
-                      fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
-                      fontFeatures: figures,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -293,19 +201,23 @@ class ReportScreen extends StatelessWidget {
             children: [
               SheetHeader(
                 title: '${formatDoseAmount(dosage.amount)}g',
-                subtitle: '$identity · ${DateFormat('EEE d MMM, h:mm a').format(localTimestamp)}',
+                subtitle:
+                    '$identity · ${DateFormat('EEE d MMM, h:mm a').format(localTimestamp)}',
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SheetHeader.inset),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: SheetHeader.inset),
                 child: Column(
                   children: [
                     _detailRow(context, 'Strain', name),
                     _detailRow(
-                      context, 'Date',
+                      context,
+                      'Date',
                       DateFormat('EEEE, MMMM d, y').format(localTimestamp),
                     ),
                     _detailRow(
-                      context, 'Time',
+                      context,
+                      'Time',
                       DateFormat('h:mm a').format(localTimestamp),
                     ),
                     if (note != null && note.isNotEmpty)
@@ -353,17 +265,24 @@ class ReportScreen extends StatelessWidget {
   Widget _detailRow(BuildContext context, String label, String value) {
     final c = context.c;
     return Container(
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.hairline))),
+      decoration:
+          BoxDecoration(border: Border(top: BorderSide(color: c.hairline))),
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: 80,
-            child: Text(label, style: TextStyle(fontFamily: AppType.sans, color: c.textTertiary)),
+            child: Text(
+              label,
+              style: TextStyle(fontFamily: AppType.sans, color: c.textTertiary),
+            ),
           ),
           Expanded(
-            child: Text(value, style: TextStyle(fontFamily: AppType.sans, color: c.textPrimary)),
+            child: Text(
+              value,
+              style: TextStyle(fontFamily: AppType.sans, color: c.textPrimary),
+            ),
           ),
         ],
       ),

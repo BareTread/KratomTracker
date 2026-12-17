@@ -210,7 +210,7 @@ class _ManageScreenState extends State<ManageScreen> {
             elevation: 0,
             title: Text(
               'Manage',
-              style: AppType.display(size: 34, color: context.c.textPrimary),
+              style: AppType.display(size: 36, color: context.c.textPrimary),
             ),
           ),
           body: SingleChildScrollView(
@@ -223,10 +223,10 @@ class _ManageScreenState extends State<ManageScreen> {
                 _buildProfileCard(context),
                 _buildSectionHeader('Backup & restore'),
                 _buildBackupCard(context, provider),
-                _buildSectionHeader('Data'),
-                _buildDataManagementCard(context, provider),
                 _buildSectionHeader('About'),
                 _buildAboutCard(context),
+                _buildSectionHeader('Data'),
+                _buildDataManagementCard(context, provider),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                   child: Center(
@@ -252,7 +252,7 @@ class _ManageScreenState extends State<ManageScreen> {
   Widget _buildSectionHeader(String title) {
     final c = context.c;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
       child: Text(
         title,
         style: TextStyle(
@@ -268,8 +268,11 @@ class _ManageScreenState extends State<ManageScreen> {
 
   /// The one quiet trailing mark for rows that navigate or open elsewhere:
   /// an 18dp chevron (or external-link glyph) in tertiary ink at 0.7 alpha.
-  Widget _trailingIcon(IconData icon) =>
-      Icon(icon, size: 18, color: context.c.textTertiary.withValues(alpha: 0.7));
+  Widget _trailingIcon(IconData icon) => Icon(
+        icon,
+        size: 18,
+        color: context.c.textTertiary.withValues(alpha: 0.7),
+      );
 
   /// Persistent calm notice shown when the provider reports load warnings.
   /// Border-only caution styling — no alert icon stack, no dismiss.
@@ -351,17 +354,13 @@ class _ManageScreenState extends State<ManageScreen> {
   }
 
   Widget _panel({required Widget child}) {
-    final c = context.c;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Material(
-        color: c.surfaceRaised,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: c.hairline),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: child,
+      child: ListTileTheme.merge(
+        contentPadding: EdgeInsets.zero,
+        minLeadingWidth: 24,
+        horizontalTitleGap: 12,
+        child: Column(children: [const Divider(), child]),
       ),
     );
   }
@@ -373,6 +372,7 @@ class _ManageScreenState extends State<ManageScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
+            leading: const Icon(Icons.person_outline_rounded, size: 21),
             title: const Text('Profile'),
             trailing: _trailingIcon(Icons.chevron_right),
             onTap: () => showAppSheet<void>(
@@ -382,7 +382,7 @@ class _ManageScreenState extends State<ManageScreen> {
           ),
           Divider(height: 1, color: c.hairline),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: const EdgeInsets.symmetric(vertical: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -390,7 +390,7 @@ class _ManageScreenState extends State<ManageScreen> {
                 const SizedBox(height: 8),
                 Consumer<ThemeProvider>(
                   builder: (context, theme, _) => Container(
-                    height: 48,
+                    height: 56,
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: c.surfaceSunken,
@@ -430,12 +430,14 @@ class _ManageScreenState extends State<ManageScreen> {
       child: Column(
         children: [
           ListTile(
+            leading: const Icon(Icons.file_upload_outlined, size: 21),
             title: const Text('Create backup'),
             trailing: _trailingIcon(Icons.chevron_right),
             onTap: () => _createBackup(context, provider),
           ),
           Divider(height: 1, color: hairline),
           ListTile(
+            leading: const Icon(Icons.file_download_outlined, size: 21),
             title: const Text('Restore backup'),
             trailing: _trailingIcon(Icons.chevron_right),
             onTap: () => _restoreBackup(context, provider),
@@ -454,6 +456,8 @@ class _ManageScreenState extends State<ManageScreen> {
       child: Column(
         children: [
           ListTile(
+            leading:
+                Icon(Icons.delete_outline_rounded, size: 21, color: caution),
             title: Text(
               'Clear all data',
               style: TextStyle(color: caution),
@@ -503,8 +507,8 @@ class _ManageScreenState extends State<ManageScreen> {
     return _panel(
       child: Column(
         children: [
-          
           ListTile(
+            leading: const Icon(Icons.lock_outline_rounded, size: 21),
             title: const Text('Privacy policy'),
             trailing: _trailingIcon(Icons.chevron_right),
             onTap: () {
@@ -518,6 +522,7 @@ class _ManageScreenState extends State<ManageScreen> {
           ),
           Divider(height: 1, color: c.hairline),
           ListTile(
+            leading: const Icon(Icons.description_outlined, size: 21),
             title: const Text('Terms of service'),
             trailing: _trailingIcon(Icons.chevron_right),
             onTap: () {
@@ -531,6 +536,7 @@ class _ManageScreenState extends State<ManageScreen> {
           ),
           Divider(height: 1, color: c.hairline),
           ListTile(
+            leading: const Icon(Icons.favorite_outline_rounded, size: 21),
             title: const Text('Support development'),
             trailing: _trailingIcon(Icons.open_in_new),
             onTap: () => _openSupportLink(context),
@@ -602,11 +608,29 @@ class _AppearanceSegment extends StatelessWidget {
                   )
                 : null,
             alignment: Alignment.center,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? c.textPrimary : c.textSecondary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    switch (label) {
+                      'Light' => Icons.light_mode_outlined,
+                      'Dark' => Icons.dark_mode_outlined,
+                      _ => Icons.brightness_auto_outlined,
+                    },
+                    size: 18,
+                    color: selected ? c.textPrimary : c.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: selected ? c.textPrimary : c.textSecondary,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -365,13 +365,8 @@ class _DoseRow extends StatelessWidget {
         strain == null ? context.c.textTertiary : Color(strain!.color);
     final leafColor = legibleStrainColor(rawColor, brightness);
     final code = strain?.code ?? '???';
-    // Small text needs more than the leaf's own legibility band: pale hues
-    // (yellow, white) sit near 2:1 on cream at 13px, so on light the label
-    // is pulled darker while the leaf keeps the strain's true colour.
-    final leafHsl = HSLColor.fromColor(leafColor);
-    final codeColor = brightness == Brightness.light
-        ? leafHsl.withLightness(math.min(leafHsl.lightness, 0.33)).toColor()
-        : leafColor;
+    final codeColor = strainTextColor(rawColor, brightness);
+    final hasNote = dosage.notes?.trim().isNotEmpty ?? false;
     // The code is the identity; the full name only earns a line when it says
     // something the code doesn't.
     final fullName = strain?.name.trim() ?? '';
@@ -385,7 +380,7 @@ class _DoseRow extends StatelessWidget {
     final ampm = DateFormat('a').format(localTimestamp).toUpperCase();
 
     final semantics =
-        '$hour $ampm, $code${showName ? ' ($fullName)' : ''}, ${dosage.amount} grams';
+        '$hour $ampm, $code${showName ? ' ($fullName)' : ''}, ${dosage.amount} grams${hasNote ? ', with note' : ''}';
 
     // Stem colour above/below the leaf so segments join with neighbours.
     final above = prevColor ?? leafColor;
@@ -504,17 +499,31 @@ class _DoseRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          code,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: codeColor,
-                            fontSize: 26,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                            height: 1.05,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                code,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: codeColor,
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.8,
+                                  height: 1.05,
+                                ),
+                              ),
+                            ),
+                            if (hasNote) ...[
+                              const SizedBox(width: 8),
+                              Icon(
+                                Icons.notes_rounded,
+                                size: 16,
+                                color: context.c.textTertiary,
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Row(
@@ -703,10 +712,10 @@ class _GapRow extends StatelessWidget {
         text,
         style: TextStyle(
           color: toNow ? context.c.textSecondary : context.c.textTertiary,
-          fontSize: 11,
-          fontWeight: toNow ? FontWeight.w600 : FontWeight.w500,
+          fontFamily: AppType.serif,
+          fontStyle: FontStyle.italic,
+          fontSize: 16,
           height: 1.1,
-          letterSpacing: 0.42, // ~0.04em at 11px
           fontFeatures: _tabular,
         ),
       );
@@ -734,7 +743,7 @@ class _GapRow extends StatelessWidget {
                   reveal: reveal,
                   step: toIndex,
                   rise: 4,
-                  child: label,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: label),
                 ),
               ),
             ),

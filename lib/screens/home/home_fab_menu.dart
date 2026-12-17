@@ -120,7 +120,7 @@ class HomeFabMenuState extends State<HomeFabMenu>
                 TextSpan(
                   text: widget.repeatCode!,
                   style: TextStyle(
-                    color: legibleStrainColor(
+                    color: strainTextColor(
                       widget.repeatStrainColor ?? context.c.textPrimary,
                       Theme.of(context).brightness,
                     ),
@@ -217,9 +217,9 @@ class _CircularFabState extends State<_CircularFab> {
                   turns: open ? 0.125 : 0,
                   duration: reduced ? Duration.zero : AppMotion.fast,
                   child: Icon(
-                    open ? Icons.close : Icons.add,
-                    size: 24,
-                    color: Colors.white,
+                    Icons.add,
+                    size: 28,
+                    color: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ),
               ),

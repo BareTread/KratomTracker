@@ -95,7 +95,7 @@ class _RotationRow extends StatelessWidget {
     final folded = share.strainId == null;
     final color = strain == null
         ? c.textTertiary
-        : legibleStrainColor(
+        : strainTextColor(
             Color(strain!.color),
             Theme.of(context).brightness,
           );

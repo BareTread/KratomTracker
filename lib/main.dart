@@ -224,7 +224,7 @@ class _MainScreenState extends State<MainScreen> {
 }
 
 /// The tab bar, drawn rather than Material's: no pill. The active tab is ink
-/// with one small cyan dot under its label; the others are muted.
+/// with a short rule under its label; the others are muted.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.selectedIndex, required this.onSelected});
 
@@ -243,13 +243,13 @@ class _TabBar extends StatelessWidget {
     final c = context.c;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: c.surfaceRaised,
         border: Border(top: BorderSide(color: c.hairline)),
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 62,
+          height: 66,
           child: Row(
             children: [
               for (var i = 0; i < _tabs.length; i++)
@@ -292,30 +292,33 @@ class _TabItem extends StatelessWidget {
       child: InkResponse(
         onTap: onTap,
         radius: 32,
-        // The bar is a fixed 62px; past 1.5x a label pushes the dot out.
+        // The bar is a fixed 66px; past 1.5x a label pushes the dot out.
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.5,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 22, color: ink),
+              Icon(icon, size: 23, color: selected ? c.accent : ink),
               const SizedBox(height: 3),
               Text(
                 label,
                 style: TextStyle(
                   fontFamily: AppType.sans,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   letterSpacing: 0.2,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: ink,
                 ),
               ),
               const SizedBox(height: 4),
-              Container(
-                width: 4,
-                height: 4,
+              AnimatedContainer(
+                duration:
+                    AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
+                curve: AppMotion.emphasized,
+                width: selected ? 16 : 4,
+                height: 3,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(2),
                   color: selected ? c.accent : Colors.transparent,
                 ),
               ),

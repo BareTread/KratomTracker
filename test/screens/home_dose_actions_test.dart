@@ -7,6 +7,8 @@ import 'package:kratom_tracker_plus/models/strain.dart';
 import 'package:kratom_tracker_plus/providers/kratom_provider.dart';
 import 'package:kratom_tracker_plus/providers/theme_provider.dart';
 import 'package:kratom_tracker_plus/screens/home/home_dosage_list.dart';
+import 'package:kratom_tracker_plus/screens/home/home_dose_actions.dart';
+import 'package:kratom_tracker_plus/widgets/edit_dosage_form.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +16,58 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('long-press quick actions', () {
+    testWidgets('dose options still open Edit after the day page is removed',
+        (tester) async {
+      final provider = await _provider(
+        dosages: [_dose('a', DateTime.now(), 2)],
+      );
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: MaterialApp(
+            theme: ThemeProvider.darkTheme,
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: visible,
+                builder: (context, show, _) => show
+                    ? Builder(
+                        builder: (row) => TextButton(
+                          onPressed: () => showDosageOptions(
+                            row,
+                            provider.dosages.single,
+                          ),
+                          child: const Text('Open dose'),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open dose'));
+      await tester.pumpAndSettle();
+      visible.value = false;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit Dose'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditDosageForm), findsOneWidget);
+    });
+
+    testWidgets('notes stay private until the dose is opened', (tester) async {
+      final provider = await _provider(
+        dosages: [_dose('a', DateTime.now(), 2)..['notes'] = 'first note'],
+      );
+      await _pumpList(tester, provider, doseIds: ['a']);
+      expect(find.text('first note'), findsNothing);
+      await tester.tap(find.byIcon(Icons.notes_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('first note'), findsOneWidget);
+      expect(find.text('TEST · 2g'), findsOneWidget);
+    });
+
     testWidgets('UTC imports display at the local wall-clock time',
         (tester) async {
       final timestamp = DateTime.parse('2024-06-05T23:30:00.000Z');

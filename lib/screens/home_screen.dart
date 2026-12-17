@@ -203,11 +203,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// FAB's repeat pill and the one-tap re-log share one lookup. Null when the
   /// log is empty or the dose's strain was deleted.
   ({Strain strain, double amount})? _repeatTarget(KratomProvider provider) {
-    if (provider.dosages.isEmpty) return null;
-    var latest = provider.dosages.first;
-    for (final dose in provider.dosages) {
-      if (dose.timestamp.isAfter(latest.timestamp)) latest = dose;
-    }
+    final latest = provider.latestDose;
+    if (latest == null) return null;
     final strain = provider.getStrain(latest.strainId);
     if (strain == null) return null;
     return (strain: strain, amount: latest.amount);
@@ -356,7 +353,7 @@ class _HomeDayPageState extends State<_HomeDayPage>
   // built and never again on a dose edit, which only rebuilds this State.
   late final AnimationController _reveal = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 540),
   );
   bool _started = false;
 

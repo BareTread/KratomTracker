@@ -310,6 +310,12 @@ void main() {
       // Stats: top, the rest of the page, and the report behind it.
       await tester.tap(find.text('Stats'));
       await snap('stats');
+      final recent = DateTime.now().subtract(const Duration(days: 1));
+      await _tapAny(tester, [
+        find.byKey(ValueKey('stats-sprig-${recent.year}-${recent.month}-${recent.day}')),
+      ]);
+      await snap('stats_day');
+      await _popTop(tester);
       await _scrollToEnd(tester);
       await snap('stats2');
       await _tapAny(tester, [
@@ -373,6 +379,10 @@ void main() {
       final snap = _snapper(tester, key, dark);
       await tester.tap(find.byKey(const Key('home-fab')));
       await snap('adddose_many');
+      await tester.scrollUntilVisible(
+        find.text('GTT'), 140,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
       await _tapAny(tester, [find.text('GTT')]);
       await tester.tap(find.byKey(const Key('add-dose-ago-60')));
       await snap('adddose_many_picked');
@@ -381,6 +391,10 @@ void main() {
       await snap('adddose_many_resting');
       await tester.tap(find.byKey(const Key('add-dose-out-of-stock')));
       await _settle(tester);
+      await tester.scrollUntilVisible(
+        find.text('RK'), 140,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
       await _tapAny(tester, [find.text('RK')]);
       await snap('adddose_many_out');
     });

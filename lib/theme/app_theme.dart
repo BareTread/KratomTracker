@@ -33,14 +33,14 @@ class AppColors extends ThemeExtension<AppColors> {
   // green-brown so the one cool accent reads as chosen, and strain colours
   // sit on a ground that does not fight them.
   static const dark = AppColors(
-    surfaceRaised: Color(0xFF161814),
-    surfaceSunken: Color(0xFF0A0B09),
-    hairline: Color(0xFF2B2E27),
-    textPrimary: Color(0xFFF1EEE4),
-    textSecondary: Color(0xFFB6B3A5),
-    textTertiary: Color(0xFF8B897C),
-    accent: Color(0xFF00ACC1),
-    accentMuted: Color(0xFF075D68),
+    surfaceRaised: Color(0xFF1E1D18),
+    surfaceSunken: Color(0xFF0D0D0A),
+    hairline: Color(0xFF35342D),
+    textPrimary: Color(0xFFF6F1E5),
+    textSecondary: Color(0xFFC3BFB0),
+    textTertiary: Color(0xFF9F9B8D),
+    accent: Color(0xFF32C4D2),
+    accentMuted: Color(0xFF155A60),
     positive: Color(0xFF5DBB7E),
     caution: Color(0xFFF2B04C),
   );
@@ -51,11 +51,11 @@ class AppColors extends ThemeExtension<AppColors> {
     hairline: Color(0xFFDAD4C2),
     textPrimary: Color(0xFF1C201B),
     textSecondary: Color(0xFF55594F),
-    textTertiary: Color(0xFF686B5F),
-    accent: Color(0xFF0592A5),
+    textTertiary: Color(0xFF606354),
+    accent: Color(0xFF006E7D),
     accentMuted: Color(0xFFB9E8EE),
     positive: Color(0xFF2E7D4F),
-    caution: Color(0xFFA85F00),
+    caution: Color(0xFF994F00),
   );
 
   @override
@@ -118,6 +118,34 @@ Color legibleStrainColor(Color color, Brightness brightness) {
       ? hsl.lightness.clamp(0.62, 0.92)
       : hsl.lightness.clamp(0.24, 0.46);
   return hsl.withLightness(lightness).toColor();
+}
+
+/// Codes are often only 13–15sp. Preserve the hue of the leaf, adjusting
+/// lightness only when the text would fall below 4.5:1 on journal surfaces.
+Color strainTextColor(Color strain, Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final surface =
+      dark ? AppColors.dark.surfaceRaised : AppColors.light.surfaceSunken;
+  final background = surface.computeLuminance() + 0.05;
+  bool readable(Color color) {
+    final ink = color.computeLuminance() + 0.05;
+    return dark ? ink >= background * 4.5 : background >= ink * 4.5;
+  }
+
+  final leaf = legibleStrainColor(strain, brightness).withAlpha(255);
+  if (readable(leaf)) return leaf;
+  final hsl = HSLColor.fromColor(leaf);
+  var low = hsl.lightness;
+  var high = dark ? 1.0 : 0.0;
+  for (var i = 0; i < 7; i++) {
+    final mid = (low + high) / 2;
+    if (readable(hsl.withLightness(mid).toColor())) {
+      high = mid;
+    } else {
+      low = mid;
+    }
+  }
+  return hsl.withLightness(high).toColor();
 }
 
 /// A soft chip in a strain's colour: low-alpha fill, colour carried by the

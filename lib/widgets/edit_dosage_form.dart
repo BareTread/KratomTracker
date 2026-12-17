@@ -254,7 +254,7 @@ class _EditDosageFormState extends State<EditDosageForm> {
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: c.accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     minimumSize: const Size(48, 48),
                     shape: RoundedRectangleBorder(
@@ -268,7 +268,6 @@ class _EditDosageFormState extends State<EditDosageForm> {
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w500,
-                      color: Colors.white,
                     ),
                   ),
                 ),

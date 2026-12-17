@@ -82,7 +82,7 @@ class HomeCalendarSection extends StatelessWidget {
               Transform.translate(
                 offset: const Offset(-8, 0),
                 child: IconButton(
-                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Previous week',
                   onPressed: () {
                     final prev = addDays(focusedDay, -7);
                     _select(
@@ -105,24 +105,26 @@ class HomeCalendarSection extends StatelessWidget {
                     },
                     borderRadius: BorderRadius.circular(12),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 36),
+                      constraints: const BoxConstraints(minHeight: 48),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Flexible(
-                            child: Text(
-                              DateFormat.yMMMM().format(focusedDay),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: context.c.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                DateFormat.yMMMM().format(focusedDay),
+                                maxLines: 1,
+                                style: AppType.display(
+                                  size: 25,
+                                  color: context.c.textPrimary,
+                                ),
                               ),
                             ),
                           ),
                           Icon(
-                            Icons.arrow_drop_down,
+                            Icons.expand_more_rounded,
+                            size: 20,
                             color: context.c.textSecondary,
                           ),
                         ],
@@ -132,7 +134,7 @@ class HomeCalendarSection extends StatelessWidget {
                 ),
               ),
               IconButton(
-                visualDensity: VisualDensity.compact,
+                tooltip: 'Next week',
                 onPressed: canGoForward
                     ? () {
                         final next = addDays(focusedDay, 7);
@@ -291,7 +293,7 @@ class HomeCalendarSection extends StatelessWidget {
       fill = null;
       ring = null;
     } else if (selected && isToday) {
-      textColor = page;
+      textColor = Theme.of(context).colorScheme.onPrimary;
       fill = context.c.accent;
       ring = null;
     } else if (selected) {
@@ -511,7 +513,11 @@ class HomeCalendarSection extends StatelessWidget {
                                 color: !enabled
                                     ? dialogContext.c.textTertiary
                                     : selected
-                                        ? page
+                                        ? (isToday
+                                            ? Theme.of(dialogContext)
+                                                .colorScheme
+                                                .onPrimary
+                                            : page)
                                         : isToday
                                             ? dialogContext.c.accent
                                             : dialogContext.c.textPrimary,
@@ -564,12 +570,11 @@ _WeekSprigs? _weekSprigs(BuildContext context, DateTime monday) {
           ),
       ],
   ];
-  DateTime? first;
-  for (final dose in provider.dosages) {
-    final day = startOfDay(dose.timestamp);
-    if (first == null || day.isBefore(first)) first = day;
-  }
-  return (doses: doses, scale: sprigScaleFor(doses), first: first);
+  return (
+    doses: doses,
+    scale: sprigScaleFor(doses),
+    first: provider.firstDoseDay
+  );
 }
 
 /// A day's doses as a 20×28 sprig under its date number: a leaf per dose at

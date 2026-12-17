@@ -48,7 +48,43 @@ class KratomProvider with ChangeNotifier {
   /// would rewrite (key -> raw bytes). The next write must quarantine each
   /// value first or fail, so a save can never silently drop damaged data.
   final Map<String, String> _pendingQuarantine = {};
-  final Map<DateTime, double> _dailyTotalCache = {};
+  // The strip and pager request the same seven local days repeatedly. Bucket
+  // once per data change, and keep the stored/exported order untouched.
+  Map<DateTime, List<Dosage>>? _byDay;
+  DateTime? _firstDay;
+  Dosage? _latest;
+
+  void _indexDays() {
+    if (_byDay != null) return;
+    final days = <DateTime, List<Dosage>>{};
+    DateTime? first;
+    Dosage? latest;
+    for (final dose in _dosages) {
+      final day = startOfDay(dose.timestamp);
+      (days[day] ??= []).add(dose);
+      if (first == null || day.isBefore(first)) first = day;
+      if (latest == null || dose.timestamp.isAfter(latest.timestamp)) {
+        latest = dose;
+      }
+    }
+    for (final doses in days.values) {
+      doses.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    }
+    _firstDay = first;
+    _latest = latest;
+    _byDay = days;
+  }
+
+  DateTime? get firstDoseDay {
+    _indexDays();
+    return _firstDay;
+  }
+
+  Dosage? get latestDose {
+    _indexDays();
+    return _latest;
+  }
+
   List<StrainUsage>? _strainUsageCache;
   DateTime? _strainUsageCacheDay;
 
@@ -84,11 +120,8 @@ class KratomProvider with ChangeNotifier {
   String strainLabel(String id) => getStrain(id)?.name ?? 'Unknown strain';
 
   List<Dosage> getDosagesForDate(DateTime date) {
-    final result = _dosages
-        .where((dose) => inRangeInclusive(dose.timestamp, date, date))
-        .toList()
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-    return result;
+    _indexDays();
+    return [...?_byDay![startOfDay(date)]];
   }
 
   List<Dosage> getDosagesForDateRange(DateTime start, DateTime end) {
@@ -98,11 +131,12 @@ class KratomProvider with ChangeNotifier {
   }
 
   double totalForDate(DateTime date) {
-    final day = startOfDay(date);
-    return _dailyTotalCache.putIfAbsent(
-      day,
-      () => getDosagesForDate(day).fold(0, (sum, dose) => sum + dose.amount),
-    );
+    _indexDays();
+    return _byDay![startOfDay(date)]?.fold<double>(
+          0,
+          (sum, dose) => sum + dose.amount,
+        ) ??
+        0;
   }
 
   List<StrainUsage> get strainUsage {
@@ -128,9 +162,7 @@ class KratomProvider with ChangeNotifier {
   }) {
     return _persistMutation(
       mutate: () {
-        if (name.trim().isEmpty ||
-            code.trim().isEmpty ||
-            icon.trim().isEmpty) {
+        if (name.trim().isEmpty || code.trim().isEmpty || icon.trim().isEmpty) {
           throw ArgumentError('Strain name, code, and icon must not be empty');
         }
         _strains = [
@@ -370,7 +402,6 @@ class KratomProvider with ChangeNotifier {
     );
   }
 
-
   Future<void> clearAllData() {
     const settings = UserSettings();
     return _persistMutation(
@@ -460,6 +491,7 @@ class KratomProvider with ChangeNotifier {
     }
     _strains = validStrains;
     _dosages = validDosages;
+    _invalidateComputedData();
     final settingsJson = generationOrPrefs[_settingsKey];
     if (settingsJson != null) {
       var settingsLoaded = false;
@@ -497,7 +529,6 @@ class KratomProvider with ChangeNotifier {
       debugPrint('Could not quarantine damaged data yet: $error');
     }
     _loadWarnings = List.unmodifiable(warnings);
-    _invalidateComputedData();
   }
 
   /// Copies every pending damaged value to quarantine with checked writes.
@@ -552,7 +583,7 @@ class KratomProvider with ChangeNotifier {
     if (!shouldQuarantine || encoded == null) return;
     final base = '$_quarantinePrefix$key';
     var candidate = base;
-    for (var slot = 2; ; slot++) {
+    for (var slot = 2;; slot++) {
       final held = _prefs.getString(candidate);
       if (held == null) {
         try {
@@ -826,7 +857,6 @@ class KratomProvider with ChangeNotifier {
     }
   }
 
-
   Future<void> _requireWriteSucceeded(Future<bool> result, String key) async {
     if (!await result) {
       throw StateError('Could not persist preference "$key"');
@@ -903,8 +933,8 @@ class KratomProvider with ChangeNotifier {
     final previewWarnings = <String>[
       if (unreportedDoseCount > 0)
         '$unreportedDoseCount '
-        '${unreportedDoseCount == 1 ? 'dose' : 'doses'} will restore under '
-        'a placeholder because the strain is missing from the backup',
+            '${unreportedDoseCount == 1 ? 'dose' : 'doses'} will restore under '
+            'a placeholder because the strain is missing from the backup',
     ];
     _validateImportedDosages(importedDosages);
     return _ImportPlan(
@@ -975,7 +1005,9 @@ class KratomProvider with ChangeNotifier {
   }
 
   void _invalidateComputedData() {
-    _dailyTotalCache.clear();
+    _byDay = null;
+    _firstDay = null;
+    _latest = null;
     _strainUsageCache = null;
     _strainUsageCacheDay = null;
   }
