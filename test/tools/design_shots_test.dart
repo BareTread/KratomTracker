@@ -18,39 +18,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kratom_tracker_plus/main.dart' as app;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'tool_fonts.dart';
 
 const _outDir = String.fromEnvironment('SHOTS_DIR', defaultValue: 'build/shots');
 final _textScale =
     double.parse(const String.fromEnvironment('TEXT_SCALE', defaultValue: '1'));
 
-Future<void> _loadRoboto() async {
-  const dir = '/home/alin/dev-sdks/flutter/bin/cache/artifacts/material_fonts';
-  final loader = FontLoader('Roboto');
-  for (final f in ['Regular', 'Medium', 'Bold']) {
-    final bytes = File('$dir/Roboto-$f.ttf').readAsBytesSync();
-    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
-  }
-  await loader.load();
-  for (final entry in {
-    'Hanken': [400, 500, 600, 700].map((w) => 'HankenGrotesk-$w.ttf'),
-    'InstrumentSerif': ['InstrumentSerif-Regular.ttf', 'InstrumentSerif-Italic.ttf'],
-  }.entries) {
-    final l = FontLoader(entry.key);
-    for (final f in entry.value) {
-      final b = File('assets/fonts/$f').readAsBytesSync();
-      l.addFont(Future.value(ByteData.view(b.buffer)));
-    }
-    await l.load();
-  }
-  final icons = FontLoader('MaterialIcons');
-  final ib = File('$dir/MaterialIcons-Regular.otf').readAsBytesSync();
-  icons.addFont(Future.value(ByteData.view(ib.buffer)));
-  await icons.load();
-}
+Future<void> _loadRoboto() => loadToolFonts();
 
 Map<String, Object> _dataset({required bool dark}) {
   final now = DateTime.now();

@@ -10,7 +10,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,30 +23,12 @@ import 'package:kratom_tracker_plus/screens/stats_screen.dart';
 import 'package:kratom_tracker_plus/theme/app_theme.dart';
 import 'package:kratom_tracker_plus/widgets/day_sprig.dart';
 
+import 'tool_fonts.dart';
+
 const _outDir =
     String.fromEnvironment('SHOTS_DIR', defaultValue: 'build/shots');
 
-Future<void> _loadFonts() async {
-  final hanken = FontLoader('Hanken');
-  for (final w in [400, 500, 600, 700]) {
-    final b = File('assets/fonts/HankenGrotesk-$w.ttf').readAsBytesSync();
-    hanken.addFont(Future.value(ByteData.view(b.buffer)));
-  }
-  await hanken.load();
-  final serif = FontLoader('InstrumentSerif');
-  for (final f in ['Regular', 'Italic']) {
-    final b = File('assets/fonts/InstrumentSerif-$f.ttf').readAsBytesSync();
-    serif.addFont(Future.value(ByteData.view(b.buffer)));
-  }
-  await serif.load();
-  final icons = FontLoader('MaterialIcons');
-  final ib = File(
-    '/home/alin/dev-sdks/flutter/bin/cache/artifacts/material_fonts/'
-    'MaterialIcons-Regular.otf',
-  ).readAsBytesSync();
-  icons.addFont(Future.value(ByteData.view(ib.buffer)));
-  await icons.load();
-}
+Future<void> _loadFonts() => loadToolFonts(includeRoboto: false);
 
 const _red = Color(0xFFC62828);
 const _yellow = Color(0xFFFFD54F);
