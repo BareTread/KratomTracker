@@ -99,7 +99,14 @@ class StatsBundle {
     required this.hasDataInRange,
   });
 
-  factory StatsBundle.compute(KratomProvider provider, StatsRange selected) {
+  /// [sibling] is another range's bundle over the same data and day. What
+  /// reads all of history is the same for every range, so it is carried over
+  /// instead of being walked again on each tap of the picker.
+  factory StatsBundle.compute(
+    KratomProvider provider,
+    StatsRange selected, {
+    StatsBundle? sibling,
+  }) {
     final now = DateTime.now();
     final today = startOfDay(now);
     final dosages = provider.dosages;
@@ -179,14 +186,22 @@ class StatsBundle {
       activeFactors: activeDayFactors(rangeFacts),
       spacing: computeDoseSpacing(dosages, range),
       weekday: computeWeekdayRhythm(rangeFacts),
-      totals: grandTotals(dosages, now: now),
+      totals: sibling?.totals ?? grandTotals(dosages, now: now),
       // Insights read all of history, not the selected range: they are
       // comparisons between fixed windows and the range picker must not be
       // able to reshape them.
-      gapCompression: computeGapCompression(dosages, now: now),
-      returnCycle: computeReturnCycle(dosages, now: now),
-      breadth: computeRotationBreadth(dosages, now: now),
-      firstDoseDrift: computeFirstDoseDrift(dosages, now: now),
+      gapCompression: sibling != null
+          ? sibling.gapCompression
+          : computeGapCompression(dosages, now: now),
+      returnCycle: sibling != null
+          ? sibling.returnCycle
+          : computeReturnCycle(dosages, now: now),
+      breadth: sibling != null
+          ? sibling.breadth
+          : computeRotationBreadth(dosages, now: now),
+      firstDoseDrift: sibling != null
+          ? sibling.firstDoseDrift
+          : computeFirstDoseDrift(dosages, now: now),
       hasHistory: dosages.isNotEmpty,
       hasDataInRange: rotation.totalGrams > 0,
     );

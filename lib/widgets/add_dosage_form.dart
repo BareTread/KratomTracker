@@ -11,6 +11,7 @@ import '../providers/kratom_provider.dart';
 import '../theme/app_theme.dart';
 import 'add_strain_form.dart';
 import 'dose_amount_control.dart';
+import 'sheet_header.dart';
 import 'strain_mark.dart';
 import 'undo_snack_bar.dart';
 
@@ -259,7 +260,8 @@ class _AddDosageFormState extends State<AddDosageForm> {
   }
 
   void _setNow() {
-    if (_saving) return;
+    if (_saving || _isNow) return;
+    HapticFeedback.selectionClick();
     setState(() {
       _ago = null;
       _agoAt = null;
@@ -276,6 +278,7 @@ class _AddDosageFormState extends State<AddDosageForm> {
       _setNow();
       return;
     }
+    HapticFeedback.selectionClick();
     final at = DateTime.now().subtract(ago);
     setState(() {
       _ago = ago;
@@ -404,22 +407,17 @@ class _AddDosageFormState extends State<AddDosageForm> {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<KratomProvider>();
-    if (provider.strains.isEmpty) {
-      return SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.45,
-        child: _buildEmptyStrainsState(),
-      );
-    }
+    context.select<KratomProvider, int>((p) => p.dataRevision);
+    final provider = context.read<KratomProvider>();
+    if (provider.strains.isEmpty) return _noStrains();
 
     final c = context.c;
-    final media = MediaQuery.of(context);
-    final inset = media.viewInsets.bottom;
-    final rawMax = (media.size.height - inset) * 0.9;
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final rawMax = (MediaQuery.sizeOf(context).height - inset) * 0.9;
     final maxHeight = rawMax < 0 ? 0.0 : rawMax;
     final usage = provider.strainUsage;
     final selected = _usageFor(usage, _selectedStrainId);
-    final groups = _StrainGroups.of(usage);
+    final groups = _groupsFor(usage);
     // The Out shelf closes itself once its last strain is restocked.
     final showOut = _showOutOfStock && groups.outOfStock.isNotEmpty;
 
@@ -450,8 +448,12 @@ class _AddDosageFormState extends State<AddDosageForm> {
                     if (!typing) ...[
                       if (!short) _header(c, groups, showOut),
                       Flexible(
-                        child:
-                            _ledger(c, groups, showOut, includeHeader: short),
+                        child: _heldLedger(
+                          c,
+                          groups,
+                          showOut,
+                          includeHeader: short,
+                        ),
                       ),
                       Container(height: 1, color: c.hairline),
                     ],
@@ -460,7 +462,7 @@ class _AddDosageFormState extends State<AddDosageForm> {
                       constraints: BoxConstraints(maxHeight: footerMax),
                       child: SingleChildScrollView(
                         primary: false,
-                        child: _footer(c, provider, selected, media),
+                        child: _footer(c, provider, selected),
                       ),
                     ),
                   ],
@@ -500,7 +502,10 @@ class _AddDosageFormState extends State<AddDosageForm> {
                     child: _StockSwitch(
                       outCount: groups.outOfStock.length,
                       showingOut: showOut,
-                      onChanged: (out) => setState(() => _showOutOfStock = out),
+                      onChanged: (out) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _showOutOfStock = out);
+                      },
                     ),
                   ),
               ],
@@ -529,6 +534,46 @@ class _AddDosageFormState extends State<AddDosageForm> {
         ),
       ),
     );
+  }
+
+  // The keyboard resizes this sheet on every frame of its slide. The strain
+  // rows look the same throughout, so the list is handed back as it was and
+  // only the layout around it runs.
+  List<StrainUsage>? _groupsUsage;
+  _StrainGroups? _groups;
+  Widget? _ledgerWidget;
+  Object? _ledgerKey;
+
+  /// The provider returns the same list until a dose, a strain or the day
+  /// changes, so its identity is the cache key.
+  _StrainGroups _groupsFor(List<StrainUsage> usage) {
+    if (!identical(usage, _groupsUsage)) {
+      _groupsUsage = usage;
+      _groups = _StrainGroups.of(usage);
+    }
+    return _groups!;
+  }
+
+  Widget _heldLedger(
+    AppColors c,
+    _StrainGroups groups,
+    bool showOut, {
+    required bool includeHeader,
+  }) {
+    final key = (
+      groups,
+      c,
+      _selectedStrainId,
+      showOut,
+      includeHeader,
+      MediaQuery.sizeOf(context),
+      MediaQuery.textScalerOf(context),
+    );
+    if (_ledgerKey != key) {
+      _ledgerKey = key;
+      _ledgerWidget = _ledger(c, groups, showOut, includeHeader: includeHeader);
+    }
+    return _ledgerWidget!;
   }
 
   Widget _ledger(
@@ -606,11 +651,15 @@ class _AddDosageFormState extends State<AddDosageForm> {
     AppColors c,
     KratomProvider provider,
     StrainUsage? selected,
-    MediaQueryData media,
   ) {
     final future = _stampInFuture;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 8, 20, 14 + media.padding.bottom),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        8,
+        20,
+        14 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -843,68 +892,66 @@ class _AddDosageFormState extends State<AddDosageForm> {
     );
   }
 
-  Widget _buildEmptyStrainsState() {
+  /// No strains to pick from yet. Same surface, title and left edge as the
+  /// sheet it stands in for.
+  Widget _noStrains() {
     final c = context.c;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                shape: BoxShape.circle,
+    return Material(
+      color: c.surfaceRaised,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Log dose',
+                style: AppType.display(size: 30, color: c.textPrimary),
               ),
-              child: Icon(
-                Icons.local_florist_outlined,
-                size: 48,
-                color: c.accent.withValues(alpha: 0.7),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'No Strains Added',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: c.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Add your first strain to start tracking doses',
-              style: TextStyle(
-                fontSize: 14,
-                color: c.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (context) => const AddStrainForm(),
-                );
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Add Strain'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
+              const SizedBox(height: 10),
+              Text(
+                'Every dose belongs to a strain. Add your first one and it '
+                'will be here to pick.',
+                style: TextStyle(
+                  fontFamily: AppType.sans,
+                  fontSize: 14,
+                  height: 1.4,
+                  color: c.textSecondary,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 22),
+              ElevatedButton(
+                onPressed: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  showAppSheet<void>(
+                    navigator.context,
+                    builder: (_) => const AddStrainForm(),
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: c.accent,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                  minimumSize: const Size(48, 52),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: const Text(
+                  'Add a strain',
+                  style: TextStyle(
+                    fontFamily: AppType.sans,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1135,18 +1182,22 @@ class _StrainRow extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
                 child: Row(
                   children: [
-                    if (selected)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        color: c.accent,
-                        size: 20,
-                      )
-                    else
-                      StrainMark(
-                        shape: resolveLeafShape(strain.icon, strain.code),
-                        color: leaf,
-                        size: 20,
-                      ),
+                    AnimatedSwitcher(
+                      duration: AppMotion.reduced(context)
+                          ? Duration.zero
+                          : AppMotion.fast,
+                      child: selected
+                          ? Icon(
+                              Icons.check_circle_rounded,
+                              color: c.accent,
+                              size: 20,
+                            )
+                          : StrainMark(
+                              shape: resolveLeafShape(strain.icon, strain.code),
+                              color: leaf,
+                              size: 20,
+                            ),
+                    ),
                     const SizedBox(width: 12),
                     if (compact) ...[
                       Expanded(
@@ -1271,11 +1322,13 @@ class _StockSwitch extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
-            child: Container(
+            child: AnimatedContainer(
+              duration:
+                  AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: active ? c.surfaceSunken : Colors.transparent,
+                color: c.surfaceSunken.withValues(alpha: active ? 1 : 0),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
@@ -1435,11 +1488,13 @@ class _AgoGroup extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48, minWidth: 44),
-            child: Container(
+            child: AnimatedContainer(
+              duration:
+                  AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
               padding: const EdgeInsets.symmetric(horizontal: 8),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: on ? c.surfaceSunken : Colors.transparent,
+                color: c.surfaceSunken.withValues(alpha: on ? 1 : 0),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(

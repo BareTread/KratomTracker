@@ -1,7 +1,7 @@
 name: kratom_tracker_plus
 description: A comprehensive herbal supplement dosage tracking application (Enhanced)
 publish_to: 'none'
-version: 2.20.0+31
+version: 2.21.0+32
 
 environment:
   sdk: ^3.5.4

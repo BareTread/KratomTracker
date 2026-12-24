@@ -10,6 +10,7 @@ import '../widgets/sheet_header.dart';
 import '../widgets/strain_details_view.dart';
 import '../widgets/strain_mark.dart';
 import '../widgets/strain_usage_tile.dart';
+import '../widgets/when_visible.dart';
 import '../theme/app_theme.dart';
 
 /// The strains index: rows sit directly on the screen background behind
@@ -21,8 +22,10 @@ class StrainsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<KratomProvider>(
-      builder: (context, provider, child) {
+    return WhenVisible(
+      builder: (context) {
+        context.select<KratomProvider, int>((p) => p.dataRevision);
+        final provider = context.read<KratomProvider>();
         // Same order as the dose sheet: next-up suggestion first, out of
         // stock last. Strains the usage list does not know keep list order.
         final usage = provider.strainUsage;
@@ -63,7 +66,7 @@ class StrainsScreen extends StatelessWidget {
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(height: MediaQuery.of(context).padding.top + 8),
+              SizedBox(height: MediaQuery.paddingOf(context).top + 8),
               _Head(
                 strains: strains,
                 showDays: activeDays.isNotEmpty,
@@ -372,12 +375,7 @@ class _EmptyState extends StatelessWidget {
         children: [
           Text(
             'No strains yet',
-            style: TextStyle(
-              fontFamily: AppType.sans,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: c.textPrimary,
-            ),
+            style: AppType.display(size: 26, color: c.textPrimary),
           ),
           const SizedBox(height: 6),
           Text(

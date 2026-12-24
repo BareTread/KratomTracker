@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../widgets/day_sprig.dart';
 
+/// A past day with nothing on it, drawn the way the week strip and the
+/// herbarium draw one: a bare stem with a bud. The headline above already
+/// says there were no doses, so this only offers the way to add one.
 class HomeEmptyState extends StatelessWidget {
   const HomeEmptyState({super.key, required this.onAddDose});
 
@@ -19,32 +23,28 @@ class HomeEmptyState extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Container(
-                    width: 168,
-                    height: 168,
-                    decoration: BoxDecoration(
-                      color: context.c.surfaceSunken,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.eco_outlined,
-                      size: 72,
-                      color: context.c.accentMuted,
+                  const SizedBox(
+                    width: 64,
+                    height: 144,
+                    child: FittedBox(
+                      child: DaySprig(doses: [], scaleGrams: 1),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   Text(
-                    'No doses recorded',
+                    'Took something and didn’t log it?',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: context.c.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
+                      fontFamily: AppType.sans,
+                      color: context.c.textSecondary,
+                      fontSize: 14,
+                      height: 1.4,
                     ),
                   ),
                   const SizedBox(height: 12),
                   Semantics(
                     button: true,
-                    label: 'Add your first dose',
+                    label: 'Log a dose',
                     child: InkWell(
                       key: const Key('home-empty-add-dose'),
                       onTap: onAddDose,
@@ -63,13 +63,19 @@ class HomeEmptyState extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.add_circle_outline,
+                              Icons.add,
+                              size: 20,
                               color: context.c.accent,
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              'Add your first dose',
-                              style: TextStyle(color: context.c.accent),
+                              'Log a dose',
+                              style: TextStyle(
+                                fontFamily: AppType.sans,
+                                color: context.c.accent,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ],
                         ),

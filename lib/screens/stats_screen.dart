@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../domain/date_utils.dart';
 import '../providers/kratom_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/when_visible.dart';
 import 'report_screen.dart';
 import 'stats/stats_bundle.dart';
 import 'stats/stats_common.dart';
@@ -44,11 +46,11 @@ class StatsScreen extends StatefulWidget {
 class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   StatsRange _range = StatsRange.thirty;
 
-  // Memoised bundle, recomputed only when provider data, the range, or the
-  // calendar day changes. Without the day, an overnight session keeps
-  // yesterday's 30d/90d windows until a dose is logged or the range moves.
-  StatsBundle? _bundle;
-  ({StatsRange range, int stamp, DateTime day})? _bundleKey;
+  // One bundle per range, kept until the data or the calendar day changes, so
+  // going back to a range is free. Without the day, an overnight session
+  // keeps yesterday's 30d/90d windows until a dose is logged.
+  final _bundles = <StatsRange, StatsBundle>{};
+  ({int revision, DateTime day})? _bundlesKey;
   Timer? _midnightTimer;
 
   @override
@@ -86,70 +88,71 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return ScrollConfiguration(
-      behavior: const _SmoothScrollBehavior(),
-      child: Consumer<KratomProvider>(
-        builder: (context, provider, child) {
-          final bundle = _resolveBundle(provider);
-          final c = context.c;
+    return WhenVisible(
+      builder: (context) {
+        context.select<KratomProvider, int>((p) => p.dataRevision);
+        final bundle = _resolveBundle(context.read<KratomProvider>());
+        final c = context.c;
+        final insets = MediaQuery.paddingOf(context);
 
-          return CustomScrollView(
-            physics: const ClampingScrollPhysics(),
-            slivers: [
-              SliverAppBar(
-                expandedHeight: MediaQuery.of(context).padding.top,
-                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-                pinned: true,
-                elevation: 0,
-                toolbarHeight: 0,
-                collapsedHeight: 0,
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        return CustomScrollView(
+          // The same pull the other tabs have.
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverAppBar(
+              expandedHeight: insets.top,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              pinned: true,
+              elevation: 0,
+              toolbarHeight: 0,
+              collapsedHeight: 0,
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, insets.bottom + 32),
+              // A list, not one tall column: sections below the fold are
+              // built as they are scrolled to, and each paints on its own.
+              sliver: SliverList.list(
+                children: [
+                  // Same head the other tabs carry: serif screen title,
+                  // with the range switch riding its row.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // Same head the other tabs carry: serif screen title,
-                      // with the range switch riding its row.
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Stats',
-                            style: AppType.display(
-                              size: 36,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          const Spacer(),
-                          _RangePicker(
-                            range: _range,
-                            onChanged: (range) =>
-                                setState(() => _range = range),
-                          ),
-                        ],
+                      Text(
+                        'Stats',
+                        style: AppType.display(
+                          size: 36,
+                          color: c.textPrimary,
+                        ),
                       ),
-                      const SizedBox(height: 22),
-                      ..._body(bundle),
-                      // No history, nothing to report: the link only exists
-                      // once there is a history to show.
-                      if (bundle.hasHistory) ...[
-                        const SizedBox(height: 26),
-                        const FadedRule(),
-                        const _HistoryLink(),
-                      ],
-                      SizedBox(
-                        height: MediaQuery.of(context).padding.bottom + 32,
+                      const Spacer(),
+                      _RangePicker(
+                        range: _range,
+                        onChanged: (range) {
+                          if (range == _range) return;
+                          HapticFeedback.selectionClick();
+                          setState(() => _range = range);
+                        },
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 22),
+                  ..._body(bundle),
+                  // No history, nothing to report: the link only exists
+                  // once there is a history to show.
+                  if (bundle.hasHistory) ...[
+                    const SizedBox(height: 26),
+                    const FadedRule(),
+                    const _HistoryLink(),
+                  ],
+                ],
               ),
-            ],
-          );
-        },
-      ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -207,15 +210,18 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
   StatsBundle _resolveBundle(KratomProvider provider) {
     final key = (
-      range: _range,
-      stamp: provider.lastMutationStamp,
+      revision: provider.dataRevision,
       day: startOfDay(DateTime.now()),
     );
-    if (_bundle != null && _bundleKey == key) return _bundle!;
-    final bundle = StatsBundle.compute(provider, _range);
-    _bundle = bundle;
-    _bundleKey = key;
-    return bundle;
+    if (_bundlesKey != key) {
+      _bundles.clear();
+      _bundlesKey = key;
+    }
+    return _bundles[_range] ??= StatsBundle.compute(
+      provider,
+      _range,
+      sibling: _bundles.values.firstOrNull,
+    );
   }
 }
 
@@ -232,6 +238,8 @@ class _RangePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final duration =
+        AppMotion.reduced(context) ? Duration.zero : AppMotion.fast;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -245,9 +253,10 @@ class _RangePicker extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    option.label,
+                  AnimatedDefaultTextStyle(
+                    duration: duration,
                     style: TextStyle(
+                      fontFamily: AppType.sans,
                       color:
                           option == range ? c.textPrimary : c.textSecondary,
                       fontSize: 13.5,
@@ -256,10 +265,13 @@ class _RangePicker extends StatelessWidget {
                           ? FontWeight.w600
                           : FontWeight.w400,
                     ),
+                    child: Text(option.label),
                   ),
                   const SizedBox(height: 5),
-                  Container(
-                    width: 16,
+                  AnimatedContainer(
+                    duration: duration,
+                    curve: AppMotion.emphasized,
+                    width: option == range ? 16 : 4,
                     height: 2,
                     decoration: BoxDecoration(
                       color:
@@ -287,13 +299,7 @@ class _NothingYet extends StatelessWidget {
       children: [
         Text(
           'Nothing logged yet',
-          style: TextStyle(
-            color: c.textPrimary,
-            fontSize: 21,
-            height: 1.3,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.2,
-          ),
+          style: AppType.display(size: 26, color: c.textPrimary),
         ),
         const SizedBox(height: 6),
         Text(
@@ -341,11 +347,4 @@ class _HistoryLink extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SmoothScrollBehavior extends ScrollBehavior {
-  const _SmoothScrollBehavior();
-  @override
-  ScrollPhysics getScrollPhysics(BuildContext context) =>
-      const BouncingScrollPhysics();
 }

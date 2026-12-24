@@ -166,7 +166,7 @@ class _EditDosageFormState extends State<EditDosageForm> {
         24,
         24,
         24,
-        MediaQuery.of(context).viewInsets.bottom + 24,
+        MediaQuery.viewInsetsOf(context).bottom + 24,
       ),
       child: Form(
         key: _formKey,

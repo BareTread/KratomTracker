@@ -41,6 +41,22 @@ class VineGeometry {
   static const double liveDashTravel = 36;
   static const Duration livePeriod = Duration(milliseconds: 2800);
 
+  /// The tail moves in thirds of a logical pixel: one physical pixel on a
+  /// 3x phone, so the drift reads as continuous.
+  static const double liveDashStep = 1 / 3;
+
+  /// How long the tail takes to cover one [liveDashStep]. Nothing on the tail
+  /// changes between steps, so nothing needs drawing between them either.
+  static final Duration liveDashTick =
+      livePeriod * (liveDashStep / liveDashTravel);
+
+  /// Where the stem crosses the edge between a row and a gap, as a fraction
+  /// of its offset beside the leaf. Rows, gaps and NOW all meet here.
+  static const double seamEase = 0.7;
+
+  /// How far the vine runs past its first and last leaf before it fades out.
+  static const double stubLength = 30;
+
   /// Empty-day sprout cycle: the shoot draws itself, buds, holds, fades.
   static const Duration sproutPeriod = Duration(milliseconds: 3400);
 
@@ -56,6 +72,20 @@ class VineGeometry {
     final maxOff = vineBand / 2 - auraWidth / 2 - 2; // ≈ 30
     final magnitude = (stemClearance + meander).clamp(minClear, maxOff);
     return -magnitude;
+  }
+
+  /// How far along the stretch between two leaves the edge of a row falls:
+  /// the colour there is this much of the way to the next leaf's. Rows and
+  /// gaps both take their edge colours from it, so the ramp runs unbroken
+  /// from one leaf to the next however tall the gap is.
+  static double seamFraction({required double row, required double gap}) =>
+      (row / 2) / (row + gap);
+
+  /// A stem from [from] to [to] that leaves and arrives vertical, so any two
+  /// segments sharing a point join without a corner.
+  static void curve(Path path, Offset from, Offset to) {
+    final half = (to.dy - from.dy) / 2;
+    path.cubicTo(from.dx, from.dy + half, to.dx, to.dy - half, to.dx, to.dy);
   }
 
   /// True when [offset] places the stem fully outside the leaf body
@@ -355,35 +385,94 @@ Path dashPath(Path source, {required List<double> pattern, double offset = 0}) {
   return dashed;
 }
 
-/// Wraps [offset] into one dash cycle and rounds to a whole pixel. The live
-/// pattern [2, 7] repeats every 9px, so the tail's 36px travel collapses to
-/// 9 distinct phases — at its drift rate (~0.2px per vsync at 120Hz) the
-/// stepping is below perception, and passing the quantized value through to
-/// `shouldRepaint` lets frames between steps skip the raster entirely.
-double quantizeLiveDashOffset(double offset) {
+/// Wraps [offset] into one dash cycle and rounds it to a multiple of [step].
+/// The live pattern [2, 7] repeats every 9px, so the tail only ever shows a
+/// small fixed set of phases, each dashed once and then served from a cache.
+double quantizeLiveDashOffset(double offset, {double step = 1}) {
   final cycle =
       VineGeometry.liveDash.fold<double>(0, (a, b) => a + b); // 9.0
   var phase = offset % cycle;
   if (phase < 0) phase += cycle;
-  return (phase.round() % cycle.round()).toDouble();
+  return ((phase / step).round() % (cycle / step).round()) * step;
 }
 
-/// Pre-dashed live-tail paths, keyed by geometry + quantized dash phase.
-/// Each key is built once (per sprout-growth step) and then served from the
-/// map every loop, so `computeMetrics`/`extractPath` no longer run on every
-/// vsync of an infinitely repeating animation. Bounded; a full cache is
-/// simply cleared — the next loop rebuilds it in one 2.8s pass.
+/// Pre-dashed live-tail paths, keyed by geometry + dash phase, so
+/// `computeMetrics`/`extractPath` run once per phase instead of on every
+/// step of an endless animation. Bounded; a full cache is simply cleared and
+/// the next loop rebuilds it.
 const int _liveDashCacheLimit = 512;
-final Map<String, Path> _liveDashCache = {};
+final Map<Object, Path> _liveDashCache = {};
 
-Path _cachedLiveDash(Path source, double offset, Object geometryKey) {
-  final phase = quantizeLiveDashOffset(offset);
-  final key = '$geometryKey|$phase';
+Path _cachedLiveDash(Path source, double phase, Object geometryKey) {
+  final key = (geometryKey, phase);
   final cached = _liveDashCache[key];
   if (cached != null) return cached;
   if (_liveDashCache.length >= _liveDashCacheLimit) _liveDashCache.clear();
   return _liveDashCache[key] =
       dashPath(source, pattern: VineGeometry.liveDash, offset: phase);
+}
+
+/// The vine's three strokes over one row or gap, inked by a vertical ramp of
+/// [colors] at [stops] between [top] and [bottom].
+///
+/// Ends are cut square, never capped: the strokes are translucent, so round
+/// caps overlapping at a join would show as a darker dot. The vine's true
+/// ends fade out through [fade] instead.
+void _paintStem(
+  Canvas canvas,
+  Path stem, {
+  Path? petiole,
+  required double top,
+  required double bottom,
+  required List<Color> colors,
+  required List<double> stops,
+  required List<double> fade,
+  List<double>? auraFade,
+}) {
+  final ends = (Offset(0, top), Offset(0, bottom));
+  void stroke(
+    Path path,
+    double width,
+    double opacity, {
+    Color? ink,
+    List<double>? fades,
+  }) {
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeJoin = StrokeJoin.round
+        ..isAntiAlias = true
+        ..shader = ui.Gradient.linear(
+          ends.$1,
+          ends.$2,
+          [
+            for (var i = 0; i < colors.length; i++)
+              (ink ?? colors[i]).withValues(alpha: opacity * (fades ?? fade)[i]),
+          ],
+          stops,
+        ),
+    );
+  }
+
+  // The petiole shares the core's path, not a stroke of its own, so the
+  // fork is one shape rather than two translucent strokes stacked up.
+  final body =
+      petiole == null ? stem : (Path.from(stem)..addPath(petiole, Offset.zero));
+  stroke(
+    stem,
+    VineGeometry.auraWidth,
+    VineGeometry.auraOpacity,
+    fades: auraFade,
+  );
+  stroke(body, VineGeometry.coreWidth, VineGeometry.coreOpacity);
+  stroke(
+    body,
+    VineGeometry.hairlineWidth,
+    VineGeometry.hairlineOpacity,
+    ink: VineGeometry.hairlineColor,
+  );
 }
 
 void paintLiveTail(
@@ -406,10 +495,11 @@ void paintLiveTail(
   );
 }
 
-/// Vertical stem segment inside a single dose row. The continuous vine runs
+/// Stem segment inside a single dose row. The continuous vine runs
 /// **beside** the leaf (at [xOffset] from band centre) and a short petiole
-/// reaches from the stem to the leaf's near edge. Colour interpolates from
-/// the neighbour above through this leaf to the neighbour below.
+/// forks from it to the leaf's near edge. [colorAbove] and [colorBelow] are
+/// the ramp's colours at the row's edges (see [VineGeometry.seamFraction]),
+/// not the neighbours' own.
 class VineRowStemPainter extends CustomPainter {
   const VineRowStemPainter({
     required this.xOffset,
@@ -418,6 +508,7 @@ class VineRowStemPainter extends CustomPainter {
     required this.colorBelow,
     required this.extendUp,
     required this.extendDown,
+    this.intoTail = false,
   });
 
   final double xOffset;
@@ -427,90 +518,51 @@ class VineRowStemPainter extends CustomPainter {
   final bool extendUp;
   final bool extendDown;
 
+  /// The live tail takes over below. It has no halo, so this row's thins out
+  /// before the seam instead of being cut square at it.
+  final bool intoTail;
+
   @override
   void paint(Canvas canvas, Size size) {
     final cx = size.width / 2;
     final midY = size.height / 2;
-    final topY = extendUp ? 0.0 : midY - 22;
-    final botY = extendDown ? size.height : midY + 22;
+    final topY = extendUp ? 0.0 : midY - VineGeometry.stubLength;
+    final botY = extendDown ? size.height : midY + VineGeometry.stubLength;
 
-    // Stem x at the row mid — beside the leaf, never through it.
-    final stemX = cx + xOffset;
-    // Soft horizontal ease toward neighbours (join factor 0.7 matches gaps).
-    // The first and last stubs stay near-vertical (0.95): easing them back
-    // toward the band centre hung a hook off each end of the vine.
-    final topX = cx + xOffset * (extendUp ? 0.7 : 0.95);
-    final botX = cx + xOffset * (extendDown ? 0.7 : 0.95);
+    // Stem x at the row mid: beside the leaf, never through it. Joined ends
+    // ease toward the shared seam; the vine's own two ends stay
+    // near-vertical, since easing them in hung a hook off each.
+    final node = Offset(cx + xOffset, midY);
+    double endX(bool joined) =>
+        cx + xOffset * (joined ? VineGeometry.seamEase : 0.95);
+    final top = Offset(endX(extendUp), topY);
+    final bottom = Offset(endX(extendDown), botY);
 
-    final topPath = Path()
-      ..moveTo(topX, topY)
-      ..cubicTo(
-        topX + (stemX - topX) * 0.2,
-        topY + (midY - topY) * 0.4,
-        stemX - (stemX - topX) * 0.15,
-        midY - (midY - topY) * 0.25,
-        stemX,
-        midY,
-      );
-    paintVinePath(
-      canvas,
-      topPath,
-      gradientStart: Offset(topX, topY),
-      gradientEnd: Offset(stemX, midY),
-      fromColor: colorAbove,
-      toColor: colorMid,
-    );
+    final stem = Path()..moveTo(top.dx, top.dy);
+    VineGeometry.curve(stem, top, node);
+    VineGeometry.curve(stem, node, bottom);
 
-    final botPath = Path()
-      ..moveTo(stemX, midY)
-      ..cubicTo(
-        stemX + (botX - stemX) * 0.15,
-        midY + (botY - midY) * 0.25,
-        botX - (botX - stemX) * 0.2,
-        botY - (botY - midY) * 0.4,
-        botX,
-        botY,
-      );
-    paintVinePath(
-      canvas,
-      botPath,
-      gradientStart: Offset(stemX, midY),
-      gradientEnd: Offset(botX, botY),
-      fromColor: colorMid,
-      toColor: colorBelow,
-    );
-
-    // Petiole: short spur from the left-side stem to the leaf's near (left)
-    // edge. Core + hairline only (no aura) so it reads as a fine stalk.
-    final leafEdgeX = cx - (VineGeometry.leafSize / 2 - 1);
-    // Slight upward lift keeps the petiole from reading as a hard T-joint.
-    final petiolePath = Path()
-      ..moveTo(stemX, midY)
+    // The petiole leaves along the stem and bends out to the leaf's near
+    // edge, the way a stalk forks, rather than meeting it as a T.
+    final petiole = Path()
+      ..moveTo(node.dx, midY + 7)
       ..quadraticBezierTo(
-        (stemX + leafEdgeX) / 2,
-        midY - 2.5,
-        leafEdgeX,
+        node.dx,
         midY - 0.5,
+        cx - (VineGeometry.leafSize / 2 - 1),
+        midY - 1,
       );
-    canvas.drawPath(
-      petiolePath,
-      Paint()
-        ..color = colorMid.withValues(alpha: VineGeometry.coreOpacity)
-        ..strokeWidth = VineGeometry.coreWidth * 0.85
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke
-        ..isAntiAlias = true,
-    );
-    canvas.drawPath(
-      petiolePath,
-      Paint()
-        ..color = VineGeometry.hairlineColor.withValues(
-          alpha: VineGeometry.hairlineOpacity,
-        )
-        ..strokeWidth = VineGeometry.hairlineWidth
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke
-        ..isAntiAlias = true,
+
+    _paintStem(
+      canvas,
+      stem,
+      petiole: petiole,
+      top: topY,
+      bottom: botY,
+      colors: [colorAbove, colorMid, colorBelow],
+      stops: [0, (midY - topY) / (botY - topY), 1],
+      fade: [extendUp ? 1 : 0, 1, extendDown ? 1 : 0],
+      auraFade: [extendUp ? 1 : 0, 1, extendDown && !intoTail ? 1 : 0],
     );
   }
 
@@ -521,7 +573,8 @@ class VineRowStemPainter extends CustomPainter {
       old.colorMid != colorMid ||
       old.colorBelow != colorBelow ||
       old.extendUp != extendUp ||
-      old.extendDown != extendDown;
+      old.extendDown != extendDown ||
+      old.intoTail != intoTail;
 }
 
 /// Stem segment across an inter-row gap strip, colour-lerping between the
@@ -546,21 +599,23 @@ class VineGapStemPainter extends CustomPainter {
   final double dashOffset;
   final Color? liveColor;
 
-  Path _path(Size size) {
+  static Path _path(Size size, double fromOffset, double toOffset) {
     final cx = size.width / 2;
-    // Join points: dose rows expose their stem at 0.7 × offset at the edge.
-    final p0 = Offset(cx + fromOffset * 0.7, 0);
-    final p3 = Offset(cx + toOffset * 0.7, size.height);
-    final p1 = Offset(p0.dx + (p3.dx - p0.dx) * 0.2, size.height * 0.35);
-    final p2 = Offset(p3.dx - (p3.dx - p0.dx) * 0.2, size.height * 0.65);
-    return Path()
-      ..moveTo(p0.dx, p0.dy)
-      ..cubicTo(p1.dx, p1.dy, p2.dx, p2.dy, p3.dx, p3.dy);
+    final from = Offset(cx + fromOffset * VineGeometry.seamEase, 0);
+    final to = Offset(cx + toOffset * VineGeometry.seamEase, size.height);
+    final path = Path()..moveTo(from.dx, from.dy);
+    VineGeometry.curve(path, from, to);
+    return path;
   }
+
+  /// How far the stem runs across a gap: where in the dash pattern whatever
+  /// continues it must pick up.
+  static double lengthOf(Size size, double fromOffset, double toOffset) =>
+      _path(size, fromOffset, toOffset).computeMetrics().single.length;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = _path(size);
+    final path = _path(size, fromOffset, toOffset);
     if (live) {
       paintLiveTail(
         canvas,
@@ -572,16 +627,14 @@ class VineGapStemPainter extends CustomPainter {
       );
       return;
     }
-    final cx = size.width / 2;
-    final p0 = Offset(cx + fromOffset * 0.7, 0);
-    final p3 = Offset(cx + toOffset * 0.7, size.height);
-    paintVinePath(
+    _paintStem(
       canvas,
       path,
-      gradientStart: p0,
-      gradientEnd: p3,
-      fromColor: fromColor,
-      toColor: toColor,
+      top: 0,
+      bottom: size.height,
+      colors: [fromColor, toColor],
+      stops: const [0, 1],
+      fade: const [1, 1],
     );
   }
 
@@ -632,19 +685,11 @@ class VineNowStemPainter extends CustomPainter {
     // stem, so an empty day reads as the vine starting rather than as a
     // stray diagonal cut off from something above.
     final top = hasPrior
-        ? Offset(cx + xOffset * 0.7, 0)
+        ? Offset(cx + xOffset * VineGeometry.seamEase, 0)
         : Offset(cx + xOffset * 0.55, 4);
 
-    final path = Path()
-      ..moveTo(top.dx, top.dy)
-      ..cubicTo(
-        top.dx + (tip.dx - top.dx) * 0.2,
-        top.dy + (tip.dy - top.dy) * 0.4,
-        tip.dx - (tip.dx - top.dx) * 0.15,
-        tip.dy - (tip.dy - top.dy) * 0.3,
-        tip.dx,
-        tip.dy,
-      );
+    final path = Path()..moveTo(top.dx, top.dy);
+    VineGeometry.curve(path, top, tip);
 
     // Sprout choreography: stem draws to the tip, the bud pops open just
     // before it lands, both hold, then the whole thing fades so the loop
@@ -669,36 +714,33 @@ class VineNowStemPainter extends CustomPainter {
       );
     }
 
-    var stem = path;
+    // The stem only ever travels down, so growing it is a clip that follows
+    // the tip: every frame of growth lands exactly where it should.
     if (grown < 1) {
-      final metrics = path.computeMetrics().toList();
-      stem = metrics.isEmpty
-          ? Path()
-          : metrics.first.extractPath(0, metrics.first.length * grown);
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTRB(0, 0, size.width, top.dy + (tip.dy - top.dy) * grown),
+      );
     }
-
     if (live) {
-      // Growth is quantized into the key: each growth step's dashed path is
-      // built once on the first sprout loop and served from the cache on
-      // every loop after (the animation is deterministic per phase).
-      final grownStep = (grown * 24).round().clamp(0, 24);
       paintLiveTail(
         canvas,
-        stem,
+        path,
         color: liveColor ?? tipColor,
         dashOffset: dashOffset,
-        cacheKey: ('now', size.width, size.height, xOffset, grownStep),
+        cacheKey: ('now', size.width, size.height, xOffset, hasPrior),
       );
     } else {
       paintVinePath(
         canvas,
-        stem,
+        path,
         gradientStart: top,
         gradientEnd: tip,
         fromColor: fromColor,
         toColor: tipColor,
       );
     }
+    if (grown < 1) canvas.restore();
 
     // Terminal disc.
     if (bud > 0) {

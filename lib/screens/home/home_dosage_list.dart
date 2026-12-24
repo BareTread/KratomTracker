@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -8,11 +9,15 @@ import 'package:intl/intl.dart';
 import '../../models/dosage.dart';
 import '../../models/strain.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/dose_amount_control.dart' show formatDoseAmount;
 import '../../widgets/strain_mark.dart';
 import '../../widgets/vine_painter.dart';
 import 'home_dose_actions.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
+final _hourFormat = DateFormat('h:mm');
+final _meridiemFormat = DateFormat('a');
+final _amountParts = RegExp('[ghmd]|[^ghmd]+');
 
 /// Sans amount. Digits keep [style]; the unit letter drops to 85%.
 /// No characters are inserted, so plain text is unchanged.
@@ -22,7 +27,7 @@ Text _amountText(String text, TextStyle style) {
     TextSpan(
       style: style,
       children: [
-        for (final match in RegExp(r'[ghmd]|[^ghmd]+').allMatches(text))
+        for (final match in _amountParts.allMatches(text))
           TextSpan(
             text: match[0],
             style: _isUnitLetter(match[0]!) ? unit : null,
@@ -138,6 +143,23 @@ class HomeDosageList extends StatelessWidget {
           doseCount: sorted.length,
           showNow: isToday,
         );
+        // Whole physical pixels, so the square-cut stem ends of a row and
+        // the gap below it meet exactly instead of each half-covering one.
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        double snap(double v) => (v * dpr).floorToDouble() / dpr;
+        final rowPitch = snap(rhythm.rowPitch);
+        final gapStrip = snap(rhythm.gapStrip);
+        final beat = _Beat(
+          nodes: sorted.length + (isToday ? 1 : 0),
+          rowShare: rowPitch / (rowPitch + gapStrip),
+        );
+        // One colour ramp per stretch between leaves, shared by the row
+        // above, the gap and the row below.
+        final seam = VineGeometry.seamFraction(row: rowPitch, gap: gapStrip);
+        Color leafAt(int node) =>
+            _strainColor(context, strainsById[sorted[node].strainId]);
+        Color ramp(int node, double t) =>
+            Color.lerp(leafAt(node), leafAt(node + 1), t)!;
 
         return ListView.builder(
           // Bottom pad clears the circular FAB floating above the nav.
@@ -151,51 +173,47 @@ class HomeDosageList extends StatelessWidget {
             final item = items[index - 1];
             return switch (item.kind) {
               _Kind.dose => _DoseRow(
+                  key: ValueKey(item.dosage!.id),
                   dosage: item.dosage!,
                   strain: strainsById[item.dosage!.strainId],
                   nodeIndex: item.nodeIndex,
-                  rowPitch: rhythm.rowPitch,
+                  rowPitch: rowPitch,
                   reveal: reveal,
-                  prevColor: item.nodeIndex > 0
-                      ? _strainColor(
-                          context,
-                          strainsById[sorted[item.nodeIndex - 1].strainId],
-                        )
-                      : null,
-                  nextColor: item.nodeIndex < sorted.length - 1
-                      ? _strainColor(
-                          context,
-                          strainsById[sorted[item.nodeIndex + 1].strainId],
-                        )
-                      : (isToday ? _nowColor(context) : null),
+                  beat: beat,
+                  colorAbove:
+                      item.nodeIndex > 0 ? ramp(item.nodeIndex - 1, 1 - seam) : null,
+                  // The last stretch runs into the live tail's colour.
+                  colorBelow: item.nodeIndex < sorted.length - 1
+                      ? ramp(item.nodeIndex, seam)
+                      : (isToday ? context.c.accent : null),
                   isFirst: item.nodeIndex == 0,
                   isLast: item.nodeIndex == sorted.length - 1 && !isToday,
+                  intoTail: item.nodeIndex == sorted.length - 1 && isToday,
                   settles: justLogged.contains(item.dosage!.id),
                 ),
               _Kind.gap => _GapRow(
                   gap: item.gap!,
-                  gapStrip: rhythm.gapStrip,
+                  gapStrip: gapStrip,
                   reveal: reveal,
+                  beat: beat,
                   fromIndex: item.fromIndex,
                   toIndex: item.toIndex,
                   liveFrom: item.liveFrom,
                   now: now,
-                  fromColor: _strainColor(
-                    context,
-                    strainsById[sorted[item.fromIndex].strainId],
-                  ),
+                  fromColor: item.toNow
+                      ? context.c.accent
+                      : ramp(item.fromIndex, seam),
                   toColor: item.toNow
-                      ? _nowColor(context)
-                      : _strainColor(
-                          context,
-                          strainsById[sorted[item.toIndex].strainId],
-                        ),
+                      ? context.c.accent
+                      : ramp(item.fromIndex, 1 - seam),
                   toNow: item.toNow,
                 ),
               _Kind.now => _NowRow(
                   nodeIndex: item.nodeIndex,
                   nowPitch: rhythm.nowPitch,
+                  gapStrip: gapStrip,
                   reveal: reveal,
+                  beat: beat,
                   lastColor: item.lastColor,
                 ),
             };
@@ -212,8 +230,6 @@ class HomeDosageList extends StatelessWidget {
       Theme.of(context).brightness,
     );
   }
-
-  static Color _nowColor(BuildContext context) => context.c.textSecondary;
 }
 
 enum _Kind { dose, gap, now }
@@ -268,27 +284,91 @@ class _VineItem {
 
 // ── Entrance ──────────────────────────────────────────────────────────────
 
-/// One beat of the day's entrance. Each step starts a little after the one
-/// above it and eases out, so the ledger settles top to bottom instead of
-/// appearing as a single block. Rows built later by scrolling see the clock
-/// already finished and show at rest.
+/// The entrance's timing. The vine grows down the page and each leaf opens as
+/// the stem reaches it, so both read their moment from here. However many
+/// nodes a day has, the last one on screen starts by the halfway mark.
+class _Beat {
+  _Beat({required int nodes, required this.rowShare})
+      : _step = 0.5 / (nodes - 1).clamp(2, _onScreen);
+
+  static const _onScreen = 7;
+
+  /// The part of a node's stretch its row takes; its gap takes the rest.
+  final double rowShare;
+  final double _step;
+
+  /// When the stem enters [node]'s row.
+  double enter(int node) => math.min(node, _onScreen) * _step;
+
+  /// When the stem leaves [node]'s row for the gap under it.
+  double leave(int node) => enter(node) + _step * rowShare;
+
+  /// When the stem is level with [node]'s leaf.
+  double reach(int node) => enter(node) + _step * rowShare / 2;
+
+  /// When the stem has crossed the gap under [node].
+  double cross(int node) => enter(node) + _step;
+}
+
+/// Uncovers a stretch of stem from its top edge down, between [start] and
+/// [end] of the entrance clock. Repaints only; nothing below rebuilds.
+class _Grow extends StatelessWidget {
+  const _Grow({
+    required this.reveal,
+    required this.start,
+    required this.end,
+    required this.child,
+  });
+
+  final Animation<double>? reveal;
+  final double start;
+  final double end;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final clock = reveal;
+    if (clock == null || clock.isCompleted) return child;
+    return ClipRect(
+      clipper: _GrowClipper(
+        clock.drive(CurveTween(curve: Interval(start, end))),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _GrowClipper extends CustomClipper<Rect> {
+  const _GrowClipper(this.grown) : super(reclip: grown);
+
+  final Animation<double> grown;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-8, 0, size.width + 8, size.height * grown.value);
+
+  @override
+  bool shouldReclip(_GrowClipper old) => old.grown != grown;
+}
+
+/// Something arriving as the vine reaches it: it fades in while rising or
+/// scaling to rest. Rows built later by scrolling see the clock already
+/// finished and show at rest.
 class _Entrance extends StatelessWidget {
   const _Entrance({
     required this.reveal,
-    required this.step,
+    required this.start,
     required this.child,
-    this.delay = 0,
     this.rise = 12,
     this.scaleFrom,
     this.curve = AppMotion.spring,
   });
 
   final Animation<double>? reveal;
-  final int step;
-  final Widget child;
 
-  /// Extra start offset, in fractions of the whole entrance.
-  final double delay;
+  /// When it starts, as a fraction of the whole entrance.
+  final double start;
+  final Widget child;
 
   /// Pixels the content travels up while it fades in.
   final double rise;
@@ -299,7 +379,6 @@ class _Entrance extends StatelessWidget {
   Widget build(BuildContext context) {
     final clock = reveal;
     if (clock == null || clock.isCompleted) return child;
-    final start = math.min(step, 7) * 0.075 + delay;
     final t = clock.drive(
       CurveTween(curve: Interval(start, math.min(1, start + 0.45))),
     );
@@ -331,15 +410,18 @@ class _Entrance extends StatelessWidget {
 
 class _DoseRow extends StatelessWidget {
   const _DoseRow({
+    super.key,
     required this.dosage,
     required this.strain,
     required this.nodeIndex,
     required this.rowPitch,
     required this.reveal,
-    required this.prevColor,
-    required this.nextColor,
+    required this.beat,
+    required this.colorAbove,
+    required this.colorBelow,
     required this.isFirst,
     required this.isLast,
+    required this.intoTail,
     required this.settles,
   });
 
@@ -348,12 +430,16 @@ class _DoseRow extends StatelessWidget {
   final int nodeIndex;
   final double rowPitch;
   final Animation<double>? reveal;
-  final Color? prevColor;
-  final Color? nextColor;
+  final _Beat beat;
+
+  /// The stem's colour at the row's top and bottom edges; null at the vine's
+  /// own ends, where it keeps this leaf's colour.
+  final Color? colorAbove;
+  final Color? colorBelow;
   final bool isFirst;
   final bool isLast;
+  final bool intoTail;
 
-  /// Fixed gram scale (max single dose across days) the gram-leaf maps onto.
   /// True only for a dose that just appeared (logged while Home was
   /// showing its day): its mark settles in once.
   final bool settles;
@@ -376,36 +462,34 @@ class _DoseRow extends StatelessWidget {
     final xOff = VineGeometry.offsetFor(nodeIndex);
 
     final localTimestamp = dosage.timestamp.toLocal();
-    final hour = DateFormat('h:mm').format(localTimestamp);
-    final ampm = DateFormat('a').format(localTimestamp).toUpperCase();
+    final hour = _hourFormat.format(localTimestamp);
+    final ampm = _meridiemFormat.format(localTimestamp).toUpperCase();
 
     final semantics =
         '$hour $ampm, $code${showName ? ' ($fullName)' : ''}, ${dosage.amount} grams${hasNote ? ', with note' : ''}';
 
-    // Stem colour above/below the leaf so segments join with neighbours.
-    final above = prevColor ?? leafColor;
-    final below = nextColor ?? leafColor;
+    final arrives = beat.reach(nodeIndex);
 
     return Semantics(
       button: true,
       label: semantics,
-      child: _Entrance(
-        reveal: reveal,
-        step: nodeIndex,
-        child: SizedBox(
-          height: rowPitch,
-          child: InkWell(
-            onTap: () => showDosageOptions(context, dosage),
-            onLongPress: () {
-              HapticFeedback.mediumImpact();
-              showDosageOptions(context, dosage);
-            },
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Time gutter — right-aligned, fixed 64px.
-                SizedBox(
-                  width: VineGeometry.timeGutter,
+      child: SizedBox(
+        height: rowPitch,
+        child: InkWell(
+          onTap: () => showDosageOptions(context, dosage),
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            showDosageOptions(context, dosage);
+          },
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Time gutter — right-aligned, fixed 64px.
+              SizedBox(
+                width: VineGeometry.timeGutter,
+                child: _Entrance(
+                  reveal: reveal,
+                  start: arrives,
                   child: Padding(
                     padding: const EdgeInsets.only(right: 6),
                     // scaleDown keeps "12:00" inside the fixed gutter when the
@@ -444,55 +528,64 @@ class _DoseRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                // Vine band — stem runs beside the leaf; petiole attaches.
-                SizedBox(
-                  width: VineGeometry.vineBand,
-                  height: rowPitch,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      CustomPaint(
+              ),
+              // Vine band — stem runs beside the leaf; petiole attaches.
+              SizedBox(
+                width: VineGeometry.vineBand,
+                height: rowPitch,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _Grow(
+                      reveal: reveal,
+                      start: beat.enter(nodeIndex),
+                      end: beat.leave(nodeIndex),
+                      child: CustomPaint(
                         size: Size(VineGeometry.vineBand, rowPitch),
                         painter: VineRowStemPainter(
                           xOffset: xOff,
-                          colorAbove: above,
+                          colorAbove: colorAbove ?? leafColor,
                           colorMid: leafColor,
-                          colorBelow: below,
+                          colorBelow: colorBelow ?? leafColor,
                           extendUp: !isFirst,
                           extendDown: !isLast,
+                          intoTail: intoTail,
                         ),
                       ),
-                      // Leaf stays band-centred so data columns remain stable.
-                      // The stem is offset beside it (see VineGeometry.offsetFor).
-                      Align(
-                        alignment: Alignment.center,
-                        child: _Entrance(
-                          reveal: reveal,
-                          step: nodeIndex,
-                          delay: 0.04,
-                          rise: 0,
-                          scaleFrom: 0.55,
-                          curve: Curves.easeOutBack,
-                          child: _MarkSettle(
-                            animate: settles,
-                            child: StrainMark(
-                              shape: shape,
-                              color: leafColor,
-                              size: VineGeometry.leafSize,
-                            ),
+                    ),
+                    // Leaf stays band-centred so data columns remain stable.
+                    // The stem is offset beside it (see VineGeometry.offsetFor).
+                    Align(
+                      alignment: Alignment.center,
+                      child: _Entrance(
+                        reveal: reveal,
+                        start: arrives,
+                        rise: 0,
+                        scaleFrom: 0.55,
+                        curve: Curves.easeOutBack,
+                        child: _MarkSettle(
+                          animate: settles,
+                          child: StrainMark(
+                            shape: shape,
+                            color: leafColor,
+                            size: VineGeometry.leafSize,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                // Content — the strain CODE leads: it is the identity people
-                // read the day by, and it changes from dose to dose while the
-                // amount barely does. It carries the strain's colour. Under it,
-                // quiet supporting text: the amount, then the full name.
-                // Nothing is pinned to the right margin, so the last row of a
-                // full day can't end up under the add button.
-                Expanded(
+              ),
+              // Content — the strain CODE leads: it is the identity people
+              // read the day by, and it changes from dose to dose while the
+              // amount barely does. It carries the strain's colour. Under it,
+              // quiet supporting text: the amount, then the full name.
+              // Nothing is pinned to the right margin, so the last row of a
+              // full day can't end up under the add button.
+              Expanded(
+                child: _Entrance(
+                  reveal: reveal,
+                  start: arrives,
                   child: Padding(
                     padding: const EdgeInsets.only(left: 12, right: 4),
                     child: Column(
@@ -529,7 +622,7 @@ class _DoseRow extends StatelessWidget {
                         Row(
                           children: [
                             _amountText(
-                              _formatAmount(dosage.amount),
+                              '${formatDoseAmount(dosage.amount)}g',
                               TextStyle(
                                 fontFamily: AppType.sans,
                                 color: context.c.textSecondary,
@@ -574,22 +667,12 @@ class _DoseRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
-  }
-
-  String _formatAmount(double value) {
-    final body = value == value.roundToDouble()
-        ? value.toStringAsFixed(0)
-        : value
-            .toStringAsFixed(2)
-            .replaceFirst(RegExp(r'0+$'), '')
-            .replaceFirst(RegExp(r'\.$'), '');
-    return '${body}g';
   }
 }
 
@@ -609,15 +692,9 @@ class _MarkSettle extends StatefulWidget {
 
 class _MarkSettleState extends State<_MarkSettle>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
-    value: widget.animate ? 0 : 1,
-  );
-  late final Animation<double> _settle = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOutCubic,
-  );
+  /// Only a just-logged row ever plays, so only it gets a controller.
+  AnimationController? _controller;
+  Animation<double> _settle = kAlwaysCompleteAnimation;
   bool _played = false;
 
   @override
@@ -625,16 +702,18 @@ class _MarkSettleState extends State<_MarkSettle>
     super.didChangeDependencies();
     if (_played) return;
     _played = true;
-    if (!widget.animate || MediaQuery.disableAnimationsOf(context)) {
-      _controller.value = 1;
-    } else {
-      _controller.forward();
-    }
+    if (!widget.animate || MediaQuery.disableAnimationsOf(context)) return;
+    final controller = _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+    _settle = controller.drive(CurveTween(curve: Curves.easeOutCubic));
+    controller.forward();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -643,7 +722,7 @@ class _MarkSettleState extends State<_MarkSettle>
     return FadeTransition(
       opacity: _settle,
       child: ScaleTransition(
-        scale: Tween<double>(begin: 0.6, end: 1).animate(_settle),
+        scale: _settle.drive(Tween(begin: 0.6, end: 1)),
         child: widget.child,
       ),
     );
@@ -657,6 +736,7 @@ class _GapRow extends StatelessWidget {
     required this.gap,
     required this.gapStrip,
     required this.reveal,
+    required this.beat,
     required this.fromIndex,
     required this.toIndex,
     required this.fromColor,
@@ -669,6 +749,7 @@ class _GapRow extends StatelessWidget {
   final Duration gap;
   final double gapStrip;
   final Animation<double>? reveal;
+  final _Beat beat;
   final int fromIndex;
   final int toIndex;
   final Color fromColor;
@@ -685,21 +766,20 @@ class _GapRow extends StatelessWidget {
     final fromOff = VineGeometry.offsetFor(fromIndex);
     final toOff = VineGeometry.offsetFor(toIndex);
 
-    final stem = toNow
-        ? _LiveGapStem(
+    CustomPaint paintStem({double dashOffset = 0}) => CustomPaint(
+          size: Size(VineGeometry.vineBand, gapStrip),
+          painter: VineGapStemPainter(
             fromOffset: fromOff,
             toOffset: toOff,
             fromColor: fromColor,
             toColor: toColor,
-          )
-        : CustomPaint(
-            painter: VineGapStemPainter(
-              fromOffset: fromOff,
-              toOffset: toOff,
-              fromColor: fromColor,
-              toColor: toColor,
-            ),
-          );
+            live: toNow,
+            dashOffset: dashOffset,
+          ),
+        );
+    final stem = toNow
+        ? _LiveTail(builder: (offset) => paintStem(dashOffset: offset))
+        : paintStem();
 
     // Gap labels only exist from one minute up; under a minute the strip
     // stays blank — the NOW row already says it, and a settled gap of 0m is
@@ -741,7 +821,7 @@ class _GapRow extends StatelessWidget {
                 alignment: Alignment.centerRight,
                 child: _Entrance(
                   reveal: reveal,
-                  step: toIndex,
+                  start: beat.leave(fromIndex),
                   rise: 4,
                   child: FittedBox(fit: BoxFit.scaleDown, child: label),
                 ),
@@ -751,7 +831,12 @@ class _GapRow extends StatelessWidget {
           SizedBox(
             width: VineGeometry.vineBand,
             height: gapStrip,
-            child: stem,
+            child: _Grow(
+              reveal: reveal,
+              start: beat.leave(fromIndex),
+              end: beat.cross(fromIndex),
+              child: stem,
+            ),
           ),
           const Expanded(child: SizedBox.shrink()),
         ],
@@ -768,100 +853,57 @@ class _GapRow extends StatelessWidget {
   }
 }
 
-/// Animated dashed stem for the live gap (last dose → NOW). Isolated in its
-/// own [RepaintBoundary] + ticker so the rest of the list never repaints.
-class _LiveGapStem extends StatefulWidget {
-  const _LiveGapStem({
-    required this.fromOffset,
-    required this.toOffset,
-    required this.fromColor,
-    required this.toColor,
-  });
+/// Drives the live dashed tail. Isolated in its own [RepaintBoundary] so the
+/// rest of the list never repaints.
+///
+/// The tail moves one physical pixel about 39 times a second, so it asks for
+/// exactly those frames: each one drawn arms a timer for the next. A ticker
+/// would hold the whole app at the display's 120, most of them identical.
+/// With no frames being drawn (app in the background) no timer is re-armed,
+/// and the tail rests while hidden, under a sheet, or with animations off.
+class _LiveTail extends StatefulWidget {
+  const _LiveTail({required this.builder});
 
-  final double fromOffset;
-  final double toOffset;
-  final Color fromColor;
-  final Color toColor;
+  final Widget Function(double dashOffset) builder;
 
   @override
-  State<_LiveGapStem> createState() => _LiveGapStemState();
+  State<_LiveTail> createState() => _LiveTailState();
 }
 
-class _LiveGapStemState extends State<_LiveGapStem>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: VineGeometry.livePeriod,
-    );
-  }
-
-  bool _shouldAnimate(BuildContext context) {
-    if (!TickerMode.valuesOf(context).enabled) return false;
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return false;
-    return !AppMotion.reduced(context);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Start/stop outside build so reduced-motion and widget tests can settle.
-    final animate = _shouldAnimate(context);
-    if (animate) {
-      if (!_controller.isAnimating) _controller.repeat();
-    } else if (_controller.isAnimating) {
-      _controller.stop();
-    }
-  }
+class _LiveTailState extends State<_LiveTail> {
+  Timer? _next;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _next?.cancel();
     super.dispose();
+  }
+
+  /// Read off the wall clock, so the gap's dashes and NOW's stay in step
+  /// without sharing a controller.
+  double get _offset {
+    final period = VineGeometry.livePeriod.inMicroseconds;
+    final t = DateTime.now().microsecondsSinceEpoch % period / period;
+    return quantizeLiveDashOffset(
+      -VineGeometry.liveDashTravel * t,
+      step: VineGeometry.liveDashStep,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final liveColor = context.c.accent;
-    final animate = _shouldAnimate(context);
-
-    Widget paint(double dashOffset) => CustomPaint(
-          painter: VineGapStemPainter(
-            fromOffset: widget.fromOffset,
-            toOffset: widget.toOffset,
-            fromColor: widget.fromColor,
-            toColor: widget.toColor,
-            live: true,
-            dashOffset: dashOffset,
-            liveColor: liveColor,
-          ),
-        );
-
-    if (!animate) {
-      return RepaintBoundary(child: paint(0));
+    _next?.cancel();
+    final moving = _motionAllowed(context) &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    if (moving) {
+      _next = Timer(VineGeometry.liveDashTick, () => setState(() {}));
     }
-
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          // Travel −36 over one period so dashes flow toward NOW, quantized
-          // to whole-pixel phases: sub-pixel steps are invisible at this
-          // drift rate, and equal consecutive offsets make shouldRepaint
-          // false so the raster is skipped between steps.
-          final offset = quantizeLiveDashOffset(
-            -VineGeometry.liveDashTravel * _controller.value,
-          );
-          return paint(offset);
-        },
-      ),
-    );
+    return RepaintBoundary(child: widget.builder(_offset));
   }
 }
+
+bool _motionAllowed(BuildContext context) =>
+    TickerMode.valuesOf(context).enabled && !AppMotion.reduced(context);
 
 // ── NOW row ───────────────────────────────────────────────────────────────
 
@@ -869,13 +911,19 @@ class _NowRow extends StatelessWidget {
   const _NowRow({
     required this.nodeIndex,
     required this.nowPitch,
+    required this.gapStrip,
     required this.reveal,
+    required this.beat,
     required this.lastColor,
   });
 
   final int nodeIndex;
   final double nowPitch;
+
+  /// Height of the gap above, whose dashes this row's stem continues.
+  final double gapStrip;
   final Animation<double>? reveal;
+  final _Beat beat;
   final Color? lastColor;
 
   @override
@@ -884,6 +932,26 @@ class _NowRow extends StatelessWidget {
     final tipColor = context.c.accent;
     final empty = lastColor == null;
     final fromColor = lastColor ?? tipColor;
+
+    final dashLead = empty
+        ? 0.0
+        : VineGapStemPainter.lengthOf(
+            Size(VineGeometry.vineBand, gapStrip),
+            VineGeometry.offsetFor(nodeIndex - 1),
+            xOff,
+          );
+    CustomPaint paintStem({double dashOffset = 0, double? sprout}) =>
+        CustomPaint(
+          painter: VineNowStemPainter(
+            xOffset: xOff,
+            fromColor: fromColor,
+            tipColor: tipColor,
+            hasPrior: !empty,
+            live: true,
+            dashOffset: dashOffset,
+            sproutPhase: sprout,
+          ),
+        );
 
     // On an empty today the row is handed the whole body height; the shoot
     // itself stays its designed length and sits centred in it.
@@ -902,19 +970,26 @@ class _NowRow extends StatelessWidget {
                 width: VineGeometry.vineBand,
                 height: band,
                 // Final segment into NOW is always the live dashed tail today.
-                child: _LiveNowStem(
-                  xOffset: xOff,
-                  fromColor: fromColor,
-                  tipColor: tipColor,
-                  hasPrior: !empty,
-                ),
+                child: empty
+                    ? _SproutStem(builder: paintStem)
+                    : _Grow(
+                        reveal: reveal,
+                        start: beat.enter(nodeIndex),
+                        end: math.min(1, beat.leave(nodeIndex)),
+                        child: _LiveTail(
+                          // The dashes carry on from the gap above rather
+                          // than starting a pattern of their own.
+                          builder: (offset) =>
+                              paintStem(dashOffset: offset + dashLead),
+                        ),
+                      ),
               ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(left: 10),
                   child: _Entrance(
                     reveal: reveal,
-                    step: nodeIndex,
+                    start: beat.reach(nodeIndex),
                     // The band is a fixed height; at a very large system font
                     // the two lines shrink to fit rather than clip.
                     child: FittedBox(
@@ -961,63 +1036,31 @@ class _NowRow extends StatelessWidget {
   }
 }
 
-/// Animated dashed young-shoot into the NOW disc on an empty today.
-class _LiveNowStem extends StatefulWidget {
-  const _LiveNowStem({
-    required this.xOffset,
-    required this.fromColor,
-    required this.tipColor,
-    required this.hasPrior,
-  });
+/// The empty day's only motion. With no dose yet the shoot has nothing to
+/// grow from, so it sprouts on a loop into the NOW disc.
+class _SproutStem extends StatefulWidget {
+  const _SproutStem({required this.builder});
 
-  final double xOffset;
-  final Color fromColor;
-  final Color tipColor;
-  final bool hasPrior;
+  final Widget Function({double dashOffset, double? sprout}) builder;
 
   @override
-  State<_LiveNowStem> createState() => _LiveNowStemState();
+  State<_SproutStem> createState() => _SproutStemState();
 }
 
-class _LiveNowStemState extends State<_LiveNowStem>
+class _SproutStemState extends State<_SproutStem>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  /// With no dose yet the shoot has nothing to grow *from*, so instead of a
-  /// static stub it sprouts on a loop — the empty day's only motion.
-  bool get _sprouting => !widget.hasPrior;
-
-  Duration get _period =>
-      _sprouting ? VineGeometry.sproutPeriod : VineGeometry.livePeriod;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: _period);
-  }
-
-  bool _shouldAnimate(BuildContext context) {
-    if (!TickerMode.valuesOf(context).enabled) return false;
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return false;
-    return !AppMotion.reduced(context);
-  }
-
-  @override
-  void didUpdateWidget(_LiveNowStem old) {
-    super.didUpdateWidget(old);
-    if (old.hasPrior == widget.hasPrior) return;
-    _controller.duration = _period;
-    if (_controller.isAnimating) _controller.repeat();
-  }
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: VineGeometry.sproutPeriod,
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final animate = _shouldAnimate(context);
-    if (animate) {
-      if (!_controller.isAnimating) _controller.repeat();
-    } else if (_controller.isAnimating) {
+    if (!_motionAllowed(context)) {
       _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
     }
   }
 
@@ -1029,42 +1072,20 @@ class _LiveNowStemState extends State<_LiveNowStem>
 
   @override
   Widget build(BuildContext context) {
-    final liveColor = context.c.accent;
-    final animate = _shouldAnimate(context);
-
-    Widget paint({double dashOffset = 0, double? sprout}) => CustomPaint(
-          painter: VineNowStemPainter(
-            xOffset: widget.xOffset,
-            fromColor: widget.fromColor,
-            tipColor: widget.tipColor,
-            hasPrior: widget.hasPrior,
-            live: true,
-            dashOffset: dashOffset,
-            liveColor: liveColor,
-            sproutPhase: sprout,
-          ),
-        );
-
     // Reduced motion gets the shoot fully grown, not mid-sprout.
-    if (!animate) {
-      return RepaintBoundary(child: paint());
+    if (!_motionAllowed(context)) {
+      return RepaintBoundary(child: widget.builder());
     }
-
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _controller,
-        builder: (context, _) {
-          final t = _controller.value;
-          return paint(
-            // Quantized so the steady tail (dashes only) skips repaints
-            // between phase steps; the sprout keeps its full phase
-            // resolution for smooth growth.
-            dashOffset: quantizeLiveDashOffset(
-              -VineGeometry.liveDashTravel * t,
-            ),
-            sprout: _sprouting ? t : null,
-          );
-        },
+        builder: (context, _) => widget.builder(
+          dashOffset: quantizeLiveDashOffset(
+            -VineGeometry.liveDashTravel * _controller.value,
+            step: VineGeometry.liveDashStep,
+          ),
+          sprout: _controller.value,
+        ),
       ),
     );
   }

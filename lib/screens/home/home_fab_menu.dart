@@ -3,9 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
 
-/// Circular cyan FAB for the home screen. A tap fires Add Dose; a long-press
-/// expands labelled actions above it: Add Strain, Add Dose, and — when the
-/// log has at least one dose — a repeat pill for the most recent dose.
+/// Circular cyan FAB for the home screen. A tap opens the log sheet; a
+/// long-press unfolds labelled actions above it: Add strain, Log dose, and,
+/// when the log has at least one dose, a repeat pill for the most recent.
 class HomeFabMenu extends StatefulWidget {
   const HomeFabMenu({
     super.key,
@@ -45,7 +45,11 @@ class HomeFabMenuState extends State<HomeFabMenu>
     _controller = AnimationController(
       vsync: this,
       duration: AppMotion.normal,
-    );
+      reverseDuration: AppMotion.fast,
+    )..addStatusListener((status) {
+        // The pills stay mounted until they have finished leaving.
+        if (status == AnimationStatus.dismissed) setState(() {});
+      });
   }
 
   @override
@@ -58,7 +62,11 @@ class HomeFabMenuState extends State<HomeFabMenu>
     if (!_open) return;
     setState(() => _open = false);
     widget.onVisibilityChanged(false);
-    _controller.reverse();
+    if (AppMotion.reduced(context)) {
+      _controller.value = 0;
+    } else {
+      _controller.reverse();
+    }
   }
 
   void _openMenu() {
@@ -88,56 +96,67 @@ class HomeFabMenuState extends State<HomeFabMenu>
   @override
   Widget build(BuildContext context) {
     final reduced = AppMotion.reduced(context);
+    final hasRepeat = widget.repeatCode != null &&
+        widget.repeatAmount != null &&
+        widget.onRepeatLast != null;
+    // Counted up from the button, so the menu unfolds out of it.
+    final first = hasRepeat ? 1 : 0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        if (_open) ...[
-          _MenuPill(
-            key: const Key('home-fab-add-strain'),
-            spans: const [TextSpan(text: 'Add Strain')],
-            icon: Icons.local_florist_outlined,
-            animation: _controller,
-            onPressed: () => _run(widget.onAddStrain),
-            reduced: reduced,
-          ),
-          const SizedBox(height: 10),
-          _MenuPill(
-            key: const Key('home-fab-add-dose'),
-            spans: const [TextSpan(text: 'Add Dose')],
-            icon: Icons.add,
-            animation: _controller,
-            onPressed: () => _run(widget.onAddDose),
-            reduced: reduced,
-          ),
-          if (widget.repeatCode != null &&
-              widget.repeatAmount != null &&
-              widget.onRepeatLast != null) ...[
-            const SizedBox(height: 10),
-            _MenuPill(
-              key: const Key('home-fab-repeat-last'),
-              spans: [
-                TextSpan(
-                  text: widget.repeatCode!,
-                  style: TextStyle(
-                    color: strainTextColor(
-                      widget.repeatStrainColor ?? context.c.textPrimary,
-                      Theme.of(context).brightness,
-                    ),
-                  ),
+        if (_open || !_controller.isDismissed)
+          IgnorePointer(
+            ignoring: !_open,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _MenuPill(
+                  key: const Key('home-fab-add-strain'),
+                  spans: const [TextSpan(text: 'Add strain')],
+                  icon: Icons.local_florist_outlined,
+                  animation: _controller,
+                  order: first + 1,
+                  onPressed: () => _run(widget.onAddStrain),
                 ),
-                TextSpan(text: ' · ${widget.repeatAmount} again'),
+                const SizedBox(height: 10),
+                _MenuPill(
+                  key: const Key('home-fab-add-dose'),
+                  spans: const [TextSpan(text: 'Log dose')],
+                  icon: Icons.add,
+                  animation: _controller,
+                  order: first,
+                  onPressed: () => _run(widget.onAddDose),
+                ),
+                if (hasRepeat) ...[
+                  const SizedBox(height: 10),
+                  _MenuPill(
+                    key: const Key('home-fab-repeat-last'),
+                    spans: [
+                      TextSpan(
+                        text: widget.repeatCode!,
+                        style: TextStyle(
+                          color: strainTextColor(
+                            widget.repeatStrainColor ?? context.c.textPrimary,
+                            Theme.of(context).brightness,
+                          ),
+                        ),
+                      ),
+                      TextSpan(text: ' · ${widget.repeatAmount} again'),
+                    ],
+                    semanticsLabel:
+                        'Log ${widget.repeatCode} ${widget.repeatAmount!.replaceAll(RegExp(r'g$'), ' grams')} again now',
+                    icon: Icons.replay,
+                    animation: _controller,
+                    order: 0,
+                    onPressed: () => _run(widget.onRepeatLast!),
+                  ),
+                ],
+                const SizedBox(height: 12),
               ],
-              semanticsLabel:
-                  'Log ${widget.repeatCode} ${widget.repeatAmount!.replaceAll(RegExp(r'g$'), ' grams')} again now',
-              icon: Icons.replay,
-              animation: _controller,
-              onPressed: () => _run(widget.onRepeatLast!),
-              reduced: reduced,
             ),
-          ],
-          const SizedBox(height: 12),
-        ],
+          ),
         _CircularFab(
           key: const Key('home-fab'),
           open: _open,
@@ -238,8 +257,8 @@ class _MenuPill extends StatelessWidget {
     required this.spans,
     required this.icon,
     required this.animation,
+    required this.order,
     required this.onPressed,
-    required this.reduced,
     this.semanticsLabel,
   });
 
@@ -249,8 +268,10 @@ class _MenuPill extends StatelessWidget {
   final List<TextSpan> spans;
   final IconData icon;
   final Animation<double> animation;
+
+  /// Place in the unfolding, counted up from the button.
+  final int order;
   final VoidCallback onPressed;
-  final bool reduced;
   final String? semanticsLabel;
 
   @override
@@ -307,25 +328,26 @@ class _MenuPill extends StatelessWidget {
             child: pill,
           );
 
-    if (reduced) {
-      return SizeTransition(
-        sizeFactor: AlwaysStoppedAnimation(animation.value),
-        child: child,
-      );
-    }
-    return SizeTransition(
-      sizeFactor: CurvedAnimation(parent: animation, curve: AppMotion.spring),
-      alignment: Alignment.bottomRight,
-      child: FadeTransition(
-        opacity:
-            CurvedAnimation(parent: animation, curve: AppMotion.emphasized),
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.25),
-            end: Offset.zero,
-          ).animate(
-            CurvedAnimation(parent: animation, curve: AppMotion.spring),
-          ),
+    // Fade, scale and slide only: the pills are laid out once at full size,
+    // so nothing is re-measured or clipped on the way in or out.
+    final arrival = animation.drive(
+      CurveTween(
+        curve: Interval(
+          order * 0.14,
+          order * 0.14 + 0.72,
+          curve: AppMotion.spring,
+        ),
+      ),
+    );
+    return FadeTransition(
+      opacity: arrival,
+      child: SlideTransition(
+        position: arrival.drive(
+          Tween(begin: const Offset(0, 0.35), end: Offset.zero),
+        ),
+        child: ScaleTransition(
+          scale: arrival.drive(Tween(begin: 0.92, end: 1)),
+          alignment: Alignment.bottomRight,
           child: child,
         ),
       ),

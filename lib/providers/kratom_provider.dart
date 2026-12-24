@@ -41,6 +41,7 @@ class KratomProvider with ChangeNotifier {
   String? _userName;
   bool _isReady = false;
   int _lastMutationStamp = 0;
+  int _dataRevision = 0;
   Future<void> _writeChain = Future<void>.value();
   List<String> _loadWarnings = const [];
 
@@ -53,6 +54,7 @@ class KratomProvider with ChangeNotifier {
   Map<DateTime, List<Dosage>>? _byDay;
   DateTime? _firstDay;
   Dosage? _latest;
+  Map<String, Strain>? _strainsById;
 
   void _indexDays() {
     if (_byDay != null) return;
@@ -104,18 +106,20 @@ class KratomProvider with ChangeNotifier {
   DateTime get selectedDate => _selectedDate;
   int get lastMutationStamp => _lastMutationStamp;
 
+  /// Changes only when strains or doses do. Screens select this instead of
+  /// hashing all of history, and unlike [lastMutationStamp] it stays put when
+  /// Home pages to another day.
+  int get dataRevision => _dataRevision;
+
   /// Problems found while loading persisted state — corrupt records,
   /// quarantined data, or damage an interrupted save's recovery had to
   /// preserve before overwriting it. Every entry describes real evidence
   /// left on disk; nothing is rewritten silently.
   List<String> get loadWarnings => _loadWarnings;
 
-  Strain? getStrain(String id) {
-    for (final strain in _strains) {
-      if (strain.id == id) return strain;
-    }
-    return null;
-  }
+  Strain? getStrain(String id) => (_strainsById ??= {
+        for (final strain in _strains) strain.id: strain,
+      })[id];
 
   String strainLabel(String id) => getStrain(id)?.name ?? 'Unknown strain';
 
@@ -142,10 +146,11 @@ class KratomProvider with ChangeNotifier {
   List<StrainUsage> get strainUsage {
     final today = startOfDay(DateTime.now());
     if (_strainUsageCache == null || _strainUsageCacheDay != today) {
-      _strainUsageCache = computeStrainUsage(_strains, _dosages);
+      _strainUsageCache =
+          List.unmodifiable(computeStrainUsage(_strains, _dosages));
       _strainUsageCacheDay = today;
     }
-    return UnmodifiableListView(_strainUsageCache!);
+    return _strainUsageCache!;
   }
 
   void setSelectedDate(DateTime date) {
@@ -1005,6 +1010,8 @@ class KratomProvider with ChangeNotifier {
   }
 
   void _invalidateComputedData() {
+    _dataRevision++;
+    _strainsById = null;
     _byDay = null;
     _firstDay = null;
     _latest = null;

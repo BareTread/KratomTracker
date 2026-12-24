@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -8,6 +7,9 @@ import '../../domain/date_utils.dart';
 import '../../providers/kratom_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/day_sprig.dart';
+
+final _monthFormat = DateFormat.yMMMM();
+final _spokenDayFormat = DateFormat.yMMMMEEEEd();
 
 /// Which slot of the Monday-first week strip [day] belongs to.
 ///
@@ -48,11 +50,6 @@ class HomeCalendarSection extends StatelessWidget {
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  void _select(DateTime day) {
-    HapticFeedback.selectionClick();
-    onDaySelected(day);
-  }
-
   @override
   Widget build(BuildContext context) {
     final today = DateUtils.dateOnly(DateTime.now());
@@ -72,36 +69,21 @@ class HomeCalendarSection extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Left padding is 0 so this row and the week grid share the section
-        // edge. The chevron's 8px icon inset is shifted back out so the glyph,
-        // not the hit slop, sits on that edge. Hit-box size is unchanged.
+        // The month sits on the section's left edge like every other screen's
+        // title, and the arrows are anchored to the right. The Today pill
+        // comes and goes in the space between, so nothing moves for it.
         Padding(
-          padding: const EdgeInsets.fromLTRB(0, 2, 8, 0),
+          padding: const EdgeInsets.only(top: 2),
           child: Row(
             children: [
-              Transform.translate(
-                offset: const Offset(-8, 0),
-                child: IconButton(
-                  tooltip: 'Previous week',
-                  onPressed: () {
-                    final prev = addDays(focusedDay, -7);
-                    _select(
-                      prev.isBefore(DateTime(2020)) ? DateTime(2020) : prev,
-                    );
-                  },
-                  icon: Icon(
-                    Icons.chevron_left,
-                    color: context.c.textSecondary,
-                  ),
-                ),
-              ),
               Expanded(
-                child: Center(
+                child: Align(
+                  alignment: Alignment.centerLeft,
                   child: InkWell(
                     onTap: () async {
                       final picked =
                           await _showMonthPicker(context, focusedDay);
-                      if (picked != null) _select(picked);
+                      if (picked != null) onDaySelected(picked);
                     },
                     borderRadius: BorderRadius.circular(12),
                     child: ConstrainedBox(
@@ -113,7 +95,7 @@ class HomeCalendarSection extends StatelessWidget {
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                DateFormat.yMMMM().format(focusedDay),
+                                _monthFormat.format(focusedDay),
                                 maxLines: 1,
                                 style: AppType.display(
                                   size: 25,
@@ -122,6 +104,7 @@ class HomeCalendarSection extends StatelessWidget {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 2),
                           Icon(
                             Icons.expand_more_rounded,
                             size: 20,
@@ -133,25 +116,45 @@ class HomeCalendarSection extends StatelessWidget {
                   ),
                 ),
               ),
+              AnimatedSwitcher(
+                duration:
+                    AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
+                child: onToday
+                    ? const SizedBox.shrink()
+                    : _TodayButton(onTap: () => onDaySelected(today)),
+              ),
               IconButton(
-                tooltip: 'Next week',
-                onPressed: canGoForward
-                    ? () {
-                        final next = addDays(focusedDay, 7);
-                        _select(next.isAfter(today) ? today : next);
-                      }
-                    : null,
+                tooltip: 'Previous week',
+                onPressed: () {
+                  final prev = addDays(focusedDay, -7);
+                  onDaySelected(
+                    prev.isBefore(DateTime(2020)) ? DateTime(2020) : prev,
+                  );
+                },
                 icon: Icon(
-                  Icons.chevron_right,
-                  color: canGoForward
-                      ? context.c.textSecondary
-                      : context.c.textTertiary.withValues(alpha: 0.4),
+                  Icons.chevron_left,
+                  color: context.c.textSecondary,
                 ),
               ),
-              if (!onToday)
-                _TodayButton(onTap: () => _select(today))
-              else
-                const SizedBox(width: 8),
+              // The glyph, not its 48px target, ends on the section's edge.
+              Transform.translate(
+                offset: const Offset(8, 0),
+                child: IconButton(
+                  tooltip: 'Next week',
+                  onPressed: canGoForward
+                      ? () {
+                          final next = addDays(focusedDay, 7);
+                          onDaySelected(next.isAfter(today) ? today : next);
+                        }
+                      : null,
+                  icon: Icon(
+                    Icons.chevron_right,
+                    color: canGoForward
+                        ? context.c.textSecondary
+                        : context.c.textTertiary.withValues(alpha: 0.4),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -256,7 +259,7 @@ class HomeCalendarSection extends StatelessWidget {
               final local = DateTime(day.year, day.month, day.day);
               if (!_sameDay(local, focusedDay) &&
                   compareCalendarDays(local, today) <= 0) {
-                _select(local);
+                onDaySelected(local);
               }
             },
             selectedDayPredicate: (day) => _sameDay(focusedDay, day),
@@ -311,7 +314,7 @@ class HomeCalendarSection extends StatelessWidget {
     }
     return Semantics(
       label:
-          '${DateFormat.yMMMMEEEEd().format(day)}${selected ? ', selected' : ''}',
+          '${_spokenDayFormat.format(day)}${selected ? ', selected' : ''}',
       button: true,
       enabled: enabled,
       selected: selected,
@@ -383,8 +386,9 @@ class HomeCalendarSection extends StatelessWidget {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final locale = Localizations.localeOf(dialogContext).toString();
-          final firstDayIndex =
-              MaterialLocalizations.of(dialogContext).firstDayOfWeekIndex;
+          // Monday first, like the week strip this opens from and the Stats
+          // page (0 is Sunday).
+          const firstDayIndex = DateTime.monday;
           final first = DateTime(month.year, month.month);
           final leading = ((first.weekday % 7) - firstDayIndex + 7) % 7;
           final days = DateTime(month.year, month.month + 1, 0).day;
@@ -401,6 +405,7 @@ class HomeCalendarSection extends StatelessWidget {
                   Row(
                     children: [
                       IconButton(
+                        tooltip: 'Previous month',
                         // The week strip starts at 2020; a month before it
                         // would hand TableCalendar a day before its firstDay.
                         onPressed: DateTime(month.year, month.month - 1)
@@ -415,13 +420,14 @@ class HomeCalendarSection extends StatelessWidget {
                         child: Text(
                           DateFormat.yMMMM(locale).format(month),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                          style: AppType.display(
+                            size: 25,
+                            color: dialogContext.c.textPrimary,
                           ),
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Next month',
                         onPressed: DateTime(month.year, month.month + 1)
                                 .isAfter(DateTime(today.year, today.month))
                             ? null
@@ -456,9 +462,13 @@ class HomeCalendarSection extends StatelessWidget {
                       crossAxisCount: 7,
                       mainAxisExtent: 48,
                     ),
-                    itemCount: leading + days,
+                    // Always six weeks, so the dialog and its arrows hold
+                    // still from one month to the next.
+                    itemCount: 42,
                     itemBuilder: (_, index) {
-                      if (index < leading) return const SizedBox.shrink();
+                      if (index < leading || index >= leading + days) {
+                        return const SizedBox.shrink();
+                      }
                       final day = index - leading + 1;
                       final date = DateTime(month.year, month.month, day);
                       final selected = _sameDay(date, focusedDay);
@@ -521,7 +531,8 @@ class HomeCalendarSection extends StatelessWidget {
                                         : isToday
                                             ? dialogContext.c.accent
                                             : dialogContext.c.textPrimary,
-                                fontWeight: selected ? FontWeight.bold : null,
+                                fontWeight:
+                                    selected ? FontWeight.w600 : FontWeight.w500,
                               ),
                             ),
                           ),
@@ -552,7 +563,8 @@ typedef _WeekSprigs = ({
 _WeekSprigs? _weekSprigs(BuildContext context, DateTime monday) {
   final KratomProvider provider;
   try {
-    provider = Provider.of<KratomProvider>(context);
+    context.select<KratomProvider, int>((p) => p.dataRevision);
+    provider = context.read<KratomProvider>();
   } on ProviderNotFoundException {
     return null;
   }

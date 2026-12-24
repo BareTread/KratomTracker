@@ -24,11 +24,16 @@ String restLine(DoseStats stats) {
     stats.restDays == 0
         ? 'No rest days in $total'
         : '${stats.restDays} rest ${_days(stats.restDays)} in $total',
-    if (stats.currentStreakDays > 0) 'on a ${stats.currentStreakDays}-day run',
+    if (stats.currentStreakDays > 0)
+      'on ${_article(stats.currentStreakDays)} ${stats.currentStreakDays}-day run',
     if (stats.longestRestStreak > 0)
       'longest rest ${stats.longestRestStreak} ${_days(stats.longestRestStreak)}',
   ];
   return parts.join(' · ');
 }
+
+/// "an 8-day run", "an 11-day run", "an 80-day run"; "a" for the rest.
+String _article(int n) =>
+    n == 11 || n == 18 || '$n'.startsWith('8') ? 'an' : 'a';
 
 String _days(int n) => n == 1 ? 'day' : 'days';

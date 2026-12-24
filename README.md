@@ -5,7 +5,7 @@ with light and dark themes. All data stays on the device — no account, no netw
 analytics.
 
 - **Package**: `org.kratomtracker.plus`
-- **Current release**: 2.20.0+31 (`pubspec.yaml`, mirrored in
+- **Current release**: 2.21.0+32 (`pubspec.yaml`, mirrored in
   `lib/constants/app_version.dart` and enforced by `test/app_version_test.dart`)
 - **Flutter**: 3.44.x stable, Dart SDK `^3.5.4`
 - **Min Android**: API 24 (7.0)
@@ -22,6 +22,18 @@ analytics.
 - **Strains** — around thirty, each with its own colour and leaf shape. Stock tracking.
 - **Stats & reports** — range-aware totals, trajectory and rotation insights, a 30-day
   herbarium, per-strain breakdowns, and CSV/JSON export and import.
+
+## 2.21.0
+
+- Switching tabs is immediate and each tab keeps its place, range and scroll position.
+- Swiping between days no longer builds a day mid-swipe: its neighbours are ready first.
+- The keyboard moves only the log sheet. The screen behind it stays still.
+- The vine is one continuous curve whose colour runs from strain to strain.
+- The + menu leaves as smoothly as it arrives, over a plain dim instead of a blur.
+- The month title sits at the left edge and stays put when Today appears. The month
+  picker keeps one height and starts its weeks on Monday, like the week strip.
+- Empty days, and logging before any strain exists, have proper layouts.
+- Status bar icons follow the app theme. One light haptic per change of day, tab or range.
 
 ## 2.20.0
 
@@ -136,7 +148,7 @@ Decided with the user; do not drift back:
 - Under a minute since the last dose the header reads `0m` and the live gap is silent;
   gap labels start at 1m. The word "now" appears only at the NOW tip.
 - The week strip shows micro-sprigs instead of presence dots. Tap the FAB for the log
-  sheet; long-press for Add Strain, Add Dose and repeat last dose. Back closes the menu.
+  sheet; long-press for Add strain, Log dose and repeat last dose. Back closes the menu.
   Picking a strain fills its last amount, and Log names both; one-tap logs and deletes
   offer Undo for 4 seconds.
 
@@ -313,11 +325,9 @@ The home screen paints continuously (the live dashed tail animates on a 2.8s loo
 the first place to look if frames drop. The animation architecture was audited before 2.16.1
 and is sound — record this so it is not re-litigated:
 
-- Both live tails are already isolated in their own `RepaintBoundary` + ticker
-  (`home_dosage_list.dart:570`, `:773`), so the animated tail does **not** repaint the static
-  vine or the leaf marks.
-- Offscreen tickers already stop — `TickerMode.valuesOf(context).enabled` guards both controllers
-  (`home_dosage_list.dart:529`, `:723`).
+- The live tail has its own `RepaintBoundary` and ticker (`_LiveTail` in
+  `home_dosage_list.dart`), so it does **not** repaint the static vine or the leaf marks.
+- Offscreen tickers already stop: `TickerMode` is off for hidden tabs and hidden days.
 - `ListView.builder` wraps each row in a `RepaintBoundary` itself (framework default,
   `addRepaintBoundaries: true`). Do not add another by hand; grepping this repo for
   `RepaintBoundary` will not show it.
@@ -326,14 +336,17 @@ and is sound — record this so it is not re-litigated:
 - Day swipes are smooth because `home_screen.dart` drives the focused day through a
   `ValueNotifier` and defers the provider commit to `ScrollEndNotification`, with each page
   in its own `RepaintBoundary`.
+- The days either side of the current one are kept built. `PageView` has a one-pixel cache
+  extent for this; a whole page of it would build the day after next mid-swipe.
+- Tabs stay mounted once visited. `WhenVisible` stops a hidden tab rebuilding, and it
+  catches up when shown. Screens select `KratomProvider.dataRevision`, which changes with
+  strains and doses, not with paging.
+- `_BehindKeyboard` (`main.dart`) hides the keyboard inset from the tabs. Read one aspect
+  of `MediaQuery` (`viewInsetsOf`, `disableAnimationsOf`), never `MediaQuery.of`: the whole
+  object changes on every frame of the keyboard's slide.
 - The herbarium uses one `CustomPainter` per day; its `shouldRepaint` compares sorted
   dose lists.
-
-Known remaining cost, not yet addressed: `LeafMarkPainter` rebuilds its stroke `Path`s and
-recomputes per-shape ink bounds on every paint (`strain_mark.dart:94`, `:115`), and the vine
-painters build gradients inside `paint()` (`vine_painter.dart:279`, `:293`). The live tail's
-per-frame path metrics were cached in the 2026-08-15 polish pass above; memoizing the rest
-is the next performance change if one is ever needed.
+- `LeafMarkPainter` strokes and ink bounds are cached (`strain_mark.dart`).
 
 **Always profile in `--profile` mode.** Debug builds are not indicative of release
 smoothness, and a fresh install can be janky for unrelated reasons (background dexopt, Play

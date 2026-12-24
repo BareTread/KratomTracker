@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kratom_tracker_plus/domain/date_utils.dart';
 import 'package:kratom_tracker_plus/providers/kratom_provider.dart';
 import 'package:kratom_tracker_plus/providers/theme_provider.dart';
+import 'package:kratom_tracker_plus/domain/analytics_service.dart';
 import 'package:kratom_tracker_plus/screens/stats/stats_headline.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_rest.dart';
 import 'package:kratom_tracker_plus/screens/stats/stats_rotation.dart';
 import 'package:kratom_tracker_plus/screens/stats_screen.dart';
 import 'package:provider/provider.dart';
@@ -76,6 +78,18 @@ List<Map<String, dynamic>> _days({
 }
 
 void main() {
+  // Tall enough for the whole page: sections below the fold are only built
+  // once they are scrolled near.
+  setUp(() {
+    final view = TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .views
+        .first
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(800, 5000);
+    addTearDown(view.reset);
+  });
+
   testWidgets('a sprig opens its own day with exact amounts and notes',
       (tester) async {
     final doses = _days(from: 2, to: 2, perDay: (_) => 1, size: 2.25);
@@ -231,6 +245,29 @@ void main() {
       find.text('2 rest days in 29 · on a 3-day run · longest rest 2 days'),
       findsOneWidget,
     );
+  });
+
+  test('a run takes the article it is read with', () {
+    String line(int run) => restLine(
+          DoseStats(
+            totalDoses: run,
+            totalGrams: 1,
+            avgPerDay: 1,
+            avgDoseSize: 1,
+            avgGapBetweenDoses: null,
+            peakHour: null,
+            activeDays: run,
+            restDays: 1,
+            currentStreakDays: run,
+            longestRestStreak: 0,
+          ),
+        );
+    for (final run in [8, 11, 18, 80, 88]) {
+      expect(line(run), contains('on an $run-day run'));
+    }
+    for (final run in [1, 3, 10, 12, 28, 110]) {
+      expect(line(run), contains('on a $run-day run'));
+    }
   });
 
   testWidgets('one strain carrying the month is called out', (tester) async {

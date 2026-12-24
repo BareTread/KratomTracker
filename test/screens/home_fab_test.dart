@@ -34,8 +34,8 @@ void main() {
 
     expect(find.byKey(const Key('home-fab-add-dose')), findsOneWidget);
     expect(find.byKey(const Key('home-fab-add-strain')), findsOneWidget);
-    expect(find.text('Add Dose'), findsOneWidget);
-    expect(find.text('Add Strain'), findsOneWidget);
+    expect(find.text('Log dose'), findsOneWidget);
+    expect(find.text('Add strain'), findsOneWidget);
   });
 
   testWidgets('tapping a menu pill fires its action and dismisses',

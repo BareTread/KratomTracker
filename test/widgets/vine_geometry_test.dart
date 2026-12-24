@@ -1,7 +1,31 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kratom_tracker_plus/widgets/vine_painter.dart';
 
 void main() {
+  group('joints between rows and gaps', () {
+    test('the colour ramp meets at both edges of every gap', () {
+      // Down the stretch: leaf, row edge, gap, row edge, next leaf.
+      for (final (row, gap) in [(92.0, 28.0), (148.0, 260.0), (80.0, 22.0)]) {
+        final seam = VineGeometry.seamFraction(row: row, gap: gap);
+        final gapShare = gap / (row + gap);
+        expect(seam + gapShare + seam, closeTo(1, 1e-9));
+      }
+    });
+
+    test('segments leave and arrive vertical, so joins have no corner', () {
+      final path = Path()..moveTo(-24, 0);
+      VineGeometry.curve(path, const Offset(-24, 0), const Offset(-30, 60));
+      final metric = path.computeMetrics().single;
+      final start = metric.getTangentForOffset(0)!;
+      final end = metric.getTangentForOffset(metric.length)!;
+      expect(start.vector.dx, closeTo(0, 1e-3));
+      expect(end.vector.dx, closeTo(0, 1e-3));
+      expect(end.position.dx, closeTo(-30, 1e-3));
+    });
+  });
+
   group('VineGeometry.offsetFor — stem left of marks', () {
     test('every node offset clears the 40px leaf body (incl. half aura)', () {
       for (var i = 0; i < 24; i++) {

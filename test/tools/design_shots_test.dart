@@ -280,7 +280,7 @@ void main() {
       await _popTop(tester);
       await _tapAny(tester, [
         find.byKey(const Key('strains-add')),
-        find.text('Add Strain'),
+        find.text('Add strain'),
       ]);
       await snap('strain_add');
       await _popTop(tester);

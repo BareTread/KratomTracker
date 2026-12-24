@@ -122,7 +122,17 @@ Color legibleStrainColor(Color color, Brightness brightness) {
 
 /// Codes are often only 13–15sp. Preserve the hue of the leaf, adjusting
 /// lightness only when the text would fall below 4.5:1 on journal surfaces.
-Color strainTextColor(Color strain, Brightness brightness) {
+///
+/// The search below runs up to seven luminance passes and every strain row
+/// asks for it on every build, so answers are kept. The set is as small as
+/// the strain library.
+Color strainTextColor(Color strain, Brightness brightness) =>
+    _strainTextColors[(strain, brightness)] ??=
+        _readableStrainColor(strain, brightness);
+
+final Map<(Color, Brightness), Color> _strainTextColors = {};
+
+Color _readableStrainColor(Color strain, Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final surface =
       dark ? AppColors.dark.surfaceRaised : AppColors.light.surfaceSunken;
@@ -215,7 +225,9 @@ class AppMotion {
   static const spring = Cubic(0.2, 0.9, 0.25, 1.0);
 
   static bool reduced(BuildContext context) {
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return true;
+    // The one flag, never MediaQuery.of: nearly every animated widget asks
+    // this, and the whole MediaQuery changes on each frame of the keyboard.
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return true;
     try {
       return Provider.of<KratomProvider>(context, listen: false)
           .settings

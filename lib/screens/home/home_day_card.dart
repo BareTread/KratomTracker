@@ -6,7 +6,11 @@ import 'package:provider/provider.dart';
 import '../../models/dosage.dart';
 import '../../providers/kratom_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/dose_amount_control.dart' show formatDoseAmount;
 import 'home_calendar_section.dart';
+
+final _dayFormat = DateFormat('EEEE d MMMM');
+final _figureParts = RegExp('[ghmd]|[^ghmd]+');
 
 /// Week strip plus one quiet status line. The vine timeline carries the
 /// day's story; this line is insurance so "how long since last" is never
@@ -28,12 +32,7 @@ class HomeDayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    context.select<KratomProvider, int>(
-      (p) => Object.hashAll(p.dosages),
-    );
-    context.select<KratomProvider, int>(
-      (p) => Object.hashAll(p.strains),
-    );
+    context.select<KratomProvider, int>((p) => p.dataRevision);
     final provider = context.read<KratomProvider>();
     final today = DateUtils.dateOnly(DateTime.now());
     final day = DateUtils.dateOnly(focusedDay);
@@ -147,7 +146,7 @@ class _QuietStatusLine extends StatelessWidget {
       trailing: dayDoses.isEmpty
           ? null
           : _Tally(
-              amount: '${_formatAmount(total)}g',
+              amount: '${formatDoseAmount(total)}g',
               count: count,
             ),
     );
@@ -156,7 +155,7 @@ class _QuietStatusLine extends StatelessWidget {
   // ── Past day ────────────────────────────────────────────────────────────
 
   Widget _past(BuildContext context, double total, int count) {
-    final eyebrow = DateFormat('EEEE d MMMM').format(day);
+    final eyebrow = _dayFormat.format(day);
     if (dayDoses.isEmpty) {
       return _row(
         context,
@@ -170,6 +169,11 @@ class _QuietStatusLine extends StatelessWidget {
     // A finished day's headline is what it added up to. It counts up from the
     // day it replaces, so paging reads as one number changing, not two
     // screens swapping.
+    // It counts in the total's own precision, so whole grams don't flicker
+    // through decimals on the way.
+    final figure = formatDoseAmount(total);
+    final point = figure.indexOf('.');
+    final decimals = point < 0 ? 0 : figure.length - point - 1;
     final duration =
         AppMotion.reduced(context) ? Duration.zero : AppMotion.slow;
     return _row(
@@ -180,7 +184,7 @@ class _QuietStatusLine extends StatelessWidget {
         duration: duration,
         curve: AppMotion.emphasized,
         builder: (context, value, _) => _figured(
-          '${_formatAmount(value)}g',
+          '${value.toStringAsFixed(decimals)}g',
           _figureStyle(context.c.textPrimary, 30),
         ),
       ),
@@ -262,16 +266,6 @@ class _QuietStatusLine extends StatelessWidget {
     // NOW tip on the vine. '<1m' set in the serif read as "<lm".
     return elapsed.inMinutes < 1 ? '0m' : '${elapsed.inMinutes}m';
   }
-
-  String _formatAmount(double value) {
-    // Same precision as the dose rows below, so one 2.25 g dose never reads
-    // "2.3g" in the summary and "2.25g" on its row.
-    if (value == value.roundToDouble()) return value.toStringAsFixed(0);
-    return value
-        .toStringAsFixed(2)
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
-  }
 }
 
 /// Today's running total, right-aligned beside the elapsed figure.
@@ -342,7 +336,7 @@ Text _figured(String text, TextStyle style) {
     TextSpan(
       style: style,
       children: [
-        for (final match in RegExp(r'[ghmd]|[^ghmd]+').allMatches(text))
+        for (final match in _figureParts.allMatches(text))
           TextSpan(
             text: match[0],
             style: _isUnitLetter(match[0]!) ? unit : null,

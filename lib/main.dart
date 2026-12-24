@@ -142,11 +142,31 @@ class MyApp extends StatelessWidget {
           theme: ThemeProvider.lightTheme,
           darkTheme: ThemeProvider.darkTheme,
           themeMode: themeProvider.themeMode,
+          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: _systemBars(context),
+            child: child!,
+          ),
           home: isReady ? const MainScreen() : const _LoadingScreen(),
         );
       },
     );
   }
+}
+
+/// Status and navigation bar ink that follows the app's theme rather than the
+/// phone's. Only screens with a Material app bar set this for themselves, so
+/// Home and Strains could show white icons on paper.
+SystemUiOverlayStyle _systemBars(BuildContext context) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final ink = dark ? Brightness.light : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: ink,
+    statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+    systemNavigationBarColor: context.c.surfaceRaised,
+    systemNavigationBarIconBrightness: ink,
+    systemNavigationBarContrastEnforced: false,
+  );
 }
 
 class MainScreen extends StatefulWidget {
@@ -156,18 +176,65 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _MainScreenState extends State<MainScreen>
+    with SingleTickerProviderStateMixin {
   int _selectedIndex = 0;
 
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const StrainsScreen(),
-    const StatsScreen(),
-    const ManageScreen(),
+  static const List<Widget> _screens = [
+    HomeScreen(),
+    StrainsScreen(),
+    StatsScreen(),
+    ManageScreen(),
   ];
 
+  /// Tabs built so far. Each is built on its first visit and then kept, so
+  /// coming back finds the same scroll position, day and range, with nothing
+  /// to rebuild.
+  final _visited = <int>{0};
+
+  /// The arriving tab fades up from the page they all share.
+  late final AnimationController _arrival = AnimationController(
+    vsync: this,
+    duration: AppMotion.fast,
+    value: 1,
+  );
+
   void _onItemTapped(int index) {
-    setState(() => _selectedIndex = index);
+    if (index == _selectedIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedIndex = index;
+      _visited.add(index);
+    });
+    if (AppMotion.reduced(context)) {
+      _arrival.value = 1;
+    } else {
+      _arrival.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _arrival.dispose();
+    super.dispose();
+  }
+
+  Widget _tab(int index) {
+    if (!_visited.contains(index)) return const SizedBox.shrink();
+    final shown = index == _selectedIndex;
+    return Offstage(
+      offstage: !shown,
+      child: TickerMode(
+        enabled: shown,
+        child: ExcludeFocus(
+          excluding: !shown,
+          child: FadeTransition(
+            opacity: shown ? _arrival : kAlwaysCompleteAnimation,
+            child: RepaintBoundary(child: _screens[index]),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -213,12 +280,40 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: _screens[_selectedIndex],
-      bottomNavigationBar: _TabBar(
-        selectedIndex: _selectedIndex,
-        onSelected: _onItemTapped,
+    return _BehindKeyboard(
+      child: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [for (var i = 0; i < _screens.length; i++) _tab(i)],
+        ),
+        bottomNavigationBar: _TabBar(
+          selectedIndex: _selectedIndex,
+          onSelected: _onItemTapped,
+        ),
       ),
+    );
+  }
+}
+
+/// Every text field in the app is in a sheet, which makes its own room for
+/// the keyboard. The screens underneath are dimmed and out of reach, so they
+/// are told nothing about it: otherwise the whole of Home is squeezed and
+/// laid out again on each frame of the keyboard's slide.
+class _BehindKeyboard extends StatelessWidget {
+  const _BehindKeyboard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        viewInsets: media.viewInsets.copyWith(bottom: 0),
+        // The keyboard also swallows the bottom inset; put it back.
+        padding: media.padding.copyWith(bottom: media.viewPadding.bottom),
+      ),
+      child: child,
     );
   }
 }
@@ -255,7 +350,8 @@ class _TabBar extends StatelessWidget {
               for (var i = 0; i < _tabs.length; i++)
                 Expanded(
                   child: _TabItem(
-                    icon: i == selectedIndex ? _tabs[i].active : _tabs[i].icon,
+                    icon: _tabs[i].icon,
+                    active: _tabs[i].active,
                     label: _tabs[i].label,
                     selected: i == selectedIndex,
                     onTap: () => onSelected(i),
@@ -272,12 +368,14 @@ class _TabBar extends StatelessWidget {
 class _TabItem extends StatelessWidget {
   const _TabItem({
     required this.icon,
+    required this.active,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final IconData icon;
+  final IconData active;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -286,6 +384,8 @@ class _TabItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final ink = selected ? c.textPrimary : c.textTertiary;
+    final duration =
+        AppMotion.reduced(context) ? Duration.zero : AppMotion.fast;
     return Semantics(
       button: true,
       selected: selected,
@@ -298,10 +398,18 @@ class _TabItem extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 23, color: selected ? c.accent : ink),
+              AnimatedSwitcher(
+                duration: duration,
+                child: Icon(
+                  selected ? active : icon,
+                  key: ValueKey(selected),
+                  size: 23,
+                  color: selected ? c.accent : ink,
+                ),
+              ),
               const SizedBox(height: 3),
-              Text(
-                label,
+              AnimatedDefaultTextStyle(
+                duration: duration,
                 style: TextStyle(
                   fontFamily: AppType.sans,
                   fontSize: 12,
@@ -309,11 +417,11 @@ class _TabItem extends StatelessWidget {
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: ink,
                 ),
+                child: Text(label),
               ),
               const SizedBox(height: 4),
               AnimatedContainer(
-                duration:
-                    AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
+                duration: duration,
                 curve: AppMotion.emphasized,
                 width: selected ? 16 : 4,
                 height: 3,

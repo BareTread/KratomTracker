@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_version.dart';
 import '../data/backup_codec.dart';
@@ -10,6 +11,7 @@ import 'dart:convert';
 import '../providers/theme_provider.dart';
 import '../widgets/edit_profile_sheet.dart';
 import '../widgets/sheet_header.dart';
+import '../widgets/when_visible.dart';
 import 'privacy_policy_screen.dart';
 import 'terms_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -201,8 +203,9 @@ class _ManageScreenState extends State<ManageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<KratomProvider>(
-      builder: (context, provider, child) {
+    return WhenVisible(
+      builder: (context) {
+        final provider = context.watch<KratomProvider>();
         return Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           appBar: AppBar(
@@ -214,6 +217,9 @@ class _ManageScreenState extends State<ManageScreen> {
             ),
           ),
           body: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -407,9 +413,11 @@ class _ManageScreenState extends State<ManageScreen> {
                                 ThemeMode.dark => 'Dark',
                               },
                               selected: theme.themeMode == mode,
-                              onTap: () => context
-                                  .read<ThemeProvider>()
-                                  .setThemeMode(mode),
+                              onTap: () {
+                                if (theme.themeMode == mode) return;
+                                HapticFeedback.selectionClick();
+                                theme.setThemeMode(mode);
+                              },
                             ),
                           ),
                       ],
@@ -598,15 +606,17 @@ class _AppearanceSegment extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Container(
+          child: AnimatedContainer(
+            duration:
+                AppMotion.reduced(context) ? Duration.zero : AppMotion.fast,
             height: double.infinity,
-            decoration: selected
-                ? BoxDecoration(
-                    color: c.surfaceRaised,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: c.hairline),
-                  )
-                : null,
+            decoration: BoxDecoration(
+              color: c.surfaceRaised.withValues(alpha: selected ? 1 : 0),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected ? c.hairline : c.hairline.withValues(alpha: 0),
+              ),
+            ),
             alignment: Alignment.center,
             child: FittedBox(
               fit: BoxFit.scaleDown,

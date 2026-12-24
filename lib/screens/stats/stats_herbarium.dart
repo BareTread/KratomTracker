@@ -29,7 +29,8 @@ class StatsHerbarium extends StatelessWidget {
     final days = bundle.days;
     if (days.isEmpty) return const SizedBox.shrink();
 
-    final provider = context.watch<KratomProvider>();
+    // The page above rebuilds this with a new bundle when a dose changes.
+    final provider = context.read<KratomProvider>();
     final byDay = {
       for (final day in days)
         day: [

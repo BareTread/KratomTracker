@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +13,8 @@ import '../providers/kratom_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_dosage_form.dart';
 import '../widgets/add_strain_form.dart';
+import '../widgets/dose_amount_control.dart' show formatDoseAmount;
+import '../widgets/sheet_header.dart';
 import 'home/home_day_card.dart';
 import 'home/home_dose_actions.dart';
 import 'home/home_dosage_list.dart';
@@ -52,7 +54,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late DateTime _anchor;
 
   final _fabKey = GlobalKey<HomeFabMenuState>();
-  bool _fabOpen = false;
+
+  /// Drives the scrim and the back button only, so opening the menu never
+  /// rebuilds the pager underneath it.
+  final _fabOpen = ValueNotifier<bool>(false);
 
   DateTime _wallClock() => widget.clock?.call() ?? DateTime.now();
 
@@ -72,12 +77,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Home stays alive behind the other tabs. A menu left open there would
+    // go on swallowing the back button.
+    if (!TickerMode.valuesOf(context).enabled && _fabOpen.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fabKey.currentState?.close();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopNowTimer();
     _pageController.dispose();
     _focusedDay.dispose();
     _now.dispose();
+    _fabOpen.dispose();
     super.dispose();
   }
 
@@ -192,12 +210,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         builder: (_) => const AddDosageForm(),
       );
 
-  void _openAddStrain() => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => const AddStrainForm(),
-      );
+  void _openAddStrain() =>
+      showAppSheet<void>(context, builder: (_) => const AddStrainForm());
 
   /// The most recent dose across all history, resolved to its strain so the
   /// FAB's repeat pill and the one-tap re-log share one lookup. Null when the
@@ -226,11 +240,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     // Back closes an open FAB menu instead of leaving the screen; with the
     // menu closed the pop passes through untouched.
-    return PopScope(
-      canPop: !_fabOpen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _fabKey.currentState?.close();
-      },
+    return ValueListenableBuilder<bool>(
+      valueListenable: _fabOpen,
+      builder: (context, open, child) => PopScope(
+        canPop: !open,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _fabKey.currentState?.close();
+        },
+        child: child!,
+      ),
       child: Stack(
         children: [
           Scaffold(
@@ -258,6 +276,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         key: const Key('home-day-pager'),
                         controller: _pageController,
                         itemCount: _todayPage + 1,
+                        // Keeps the day either side built and laid out, so
+                        // the first frame of a swipe only has to move it. One
+                        // pixel of margin, not a page: the next neighbour is
+                        // then built as a slide lands, not as it starts.
+                        allowImplicitScrolling: true,
+                        scrollCacheExtent: const ScrollCacheExtent.pixels(1),
                         physics: const PageScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
@@ -277,6 +301,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             today: _anchor,
                             onAddDose: _openAddDose,
                             now: _now,
+                            pager: _pageController,
+                            page: index,
                           ),
                         ),
                       ),
@@ -286,19 +312,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
-          if (_fabOpen)
-            Positioned.fill(
+          Positioned.fill(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _fabOpen,
+              builder: (context, open, child) => IgnorePointer(
+                ignoring: !open,
+                child: AnimatedOpacity(
+                  opacity: open ? 1 : 0,
+                  duration: AppMotion.reduced(context)
+                      ? Duration.zero
+                      : open
+                          ? AppMotion.normal
+                          : AppMotion.fast,
+                  curve: Curves.easeOut,
+                  child: child,
+                ),
+              ),
+              // The same dim the sheets use. No blur: it re-filtered the
+              // whole screen every frame for a softening nobody could see.
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _fabKey.currentState?.close(),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
-                  child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.35),
-                  ),
-                ),
+                child: ColoredBox(color: Colors.black.withValues(alpha: 0.5)),
               ),
             ),
+          ),
           // Circular FAB, bottom-right above the nav bar. Right edge aligns
           // with the calendar card; the bottom sits at 24 so the disc clears
           // the nav bar instead of crowding "Manage".
@@ -312,12 +350,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onRepeatLast: repeat == null ? null : _repeatLastDose,
               repeatCode: repeat?.strain.code,
               repeatAmount:
-                  repeat == null ? null : '${_amountBody(repeat.amount)}g',
+                  repeat == null ? null : '${formatDoseAmount(repeat.amount)}g',
               repeatStrainColor:
                   repeat == null ? null : Color(repeat.strain.color),
-              onVisibilityChanged: (visible) {
-                if (_fabOpen != visible) setState(() => _fabOpen = visible);
-              },
+              onVisibilityChanged: (visible) => _fabOpen.value = visible,
             ),
           ),
         ],
@@ -333,6 +369,8 @@ class _HomeDayPage extends StatefulWidget {
     required this.today,
     required this.onAddDose,
     required this.now,
+    required this.pager,
+    required this.page,
   });
 
   final DateTime date;
@@ -342,6 +380,11 @@ class _HomeDayPage extends StatefulWidget {
   /// Ticking clock for the live gap label; see [_HomeScreenState].
   final ValueListenable<DateTime> now;
 
+  /// The pager and this day's place in it: how the page knows whether any of
+  /// it is on screen, now that its neighbours are built ahead of time.
+  final PageController pager;
+  final int page;
+
   @override
   State<_HomeDayPage> createState() => _HomeDayPageState();
 }
@@ -349,18 +392,46 @@ class _HomeDayPage extends StatefulWidget {
 class _HomeDayPageState extends State<_HomeDayPage>
     with SingleTickerProviderStateMixin {
   // One clock per day page. The rows step along it (see HomeDosageList), so
-  // the ledger settles top to bottom; it plays once when the page is first
-  // built and never again on a dose edit, which only rebuilds this State.
-  late final AnimationController _reveal = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 540),
-  );
+  // the ledger settles top to bottom; it plays once when the page first comes
+  // into view and never again on a dose edit, which only rebuilds this State.
+  late final AnimationController _reveal;
   bool _started = false;
+
+  /// Whether any of this day is in the viewport. Off screen the live tail
+  /// rests and the entrance waits for someone to see it.
+  final _onScreen = ValueNotifier<bool>(false);
+
+  @override
+  void initState() {
+    super.initState();
+    // Not a lazy field: a neighbour that is never swiped to would first
+    // create it in dispose.
+    _reveal = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 540),
+    );
+    widget.pager.addListener(_track);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_started) return;
+    _track();
+  }
+
+  @override
+  void didUpdateWidget(_HomeDayPage old) {
+    super.didUpdateWidget(old);
+    if (old.page != widget.page) _track();
+  }
+
+  void _track() {
+    final pager = widget.pager;
+    final at = pager.hasClients && pager.position.hasContentDimensions
+        ? pager.page!
+        : pager.initialPage.toDouble();
+    _onScreen.value = (at - widget.page).abs() < 0.999;
+    if (!_onScreen.value || _started) return;
     _started = true;
     if (AppMotion.reduced(context)) {
       _reveal.value = 1;
@@ -371,19 +442,15 @@ class _HomeDayPageState extends State<_HomeDayPage>
 
   @override
   void dispose() {
+    widget.pager.removeListener(_track);
+    _onScreen.dispose();
     _reveal.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    context.select<KratomProvider, int>((provider) {
-      final doses = provider.getDosagesForDate(widget.date);
-      return Object.hashAll(doses);
-    });
-    context.select<KratomProvider, int>(
-      (provider) => Object.hashAll(provider.strains),
-    );
+    context.select<KratomProvider, int>((provider) => provider.dataRevision);
     final provider = context.read<KratomProvider>();
     final dosages = provider.getDosagesForDate(widget.date);
     final isToday = DateUtils.isSameDay(widget.date, widget.today);
@@ -397,26 +464,20 @@ class _HomeDayPageState extends State<_HomeDayPage>
     final strains = <String, Strain>{
       for (final strain in provider.strains) strain.id: strain,
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: HomeDosageList(
-        dosages: List<Dosage>.unmodifiable(dosages),
-        strainsById: strains,
-        isToday: isToday,
-        now: widget.now,
-        reveal: _reveal,
-        header: const SizedBox.shrink(),
+    return ValueListenableBuilder<bool>(
+      valueListenable: _onScreen,
+      builder: (context, onScreen, child) =>
+          TickerMode(enabled: onScreen, child: child!),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: HomeDosageList(
+          dosages: List<Dosage>.unmodifiable(dosages),
+          strainsById: strains,
+          isToday: isToday,
+          now: widget.now,
+          reveal: _reveal,
+        ),
       ),
     );
   }
 }
-
-/// Same number formatting as the dose rows in home_dosage_list.dart, minus
-/// the "g": up to two decimals, trailing zeros stripped (16.6 → "16.6",
-/// 2 → "2", 2.25 → "2.25").
-String _amountBody(double value) => value == value.roundToDouble()
-    ? value.toStringAsFixed(0)
-    : value
-        .toStringAsFixed(2)
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');

@@ -78,7 +78,19 @@ class LeafMarkPainter extends CustomPainter {
 
   /// Combined ink bounds of every mark in the family, in grid units. Computed
   /// once; the shared fit scale comes from this, never from one mark's bounds.
-  static final Rect _familyInk = _inkOf(LeafShape.values.expand(_strokesFor));
+  static final Rect _familyInk =
+      _inkOf(LeafShape.values.expand((shape) => _forms[shape]!.strokes));
+
+  /// The ten marks never change, so their paths and ink bounds are built once
+  /// for the life of the app rather than on every paint of every leaf.
+  static final Map<LeafShape, ({List<_StrokePath> strokes, Rect ink})> _forms =
+      {
+    for (final shape in LeafShape.values)
+      shape: () {
+        final strokes = _strokesFor(shape);
+        return (strokes: strokes, ink: _inkOf(strokes));
+      }(),
+  };
 
   static Rect _inkOf(Iterable<_StrokePath> strokes) {
     Rect? ink;
@@ -91,7 +103,7 @@ class LeafMarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final strokes = _strokesFor(shape);
+    final (:strokes, :ink) = _forms[shape]!;
     if (strokes.isEmpty) return;
 
     // Destination rect with a small consistent padding inset.
@@ -112,7 +124,6 @@ class LeafMarkPainter extends CustomPainter {
     );
 
     // Centred on this mark's own ink, so nothing sits off-axis.
-    final ink = _inkOf(strokes);
     final ox = dest.center.dx - ink.center.dx * fit;
     final oy = dest.center.dy - ink.center.dy * fit;
 
