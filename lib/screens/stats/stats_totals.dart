@@ -1,106 +1,38 @@
 import 'package:flutter/material.dart';
 
-import '../../domain/analytics_service.dart';
 import '../../theme/app_theme.dart';
+import 'stats_bundle.dart';
 import 'stats_common.dart';
 
-/// The plain readout: the numbers that need no interpretation, set as a dense
-/// label/value list. Everything above this section on the page argues a case;
-/// this one just answers "how much".
+/// The plain readout: what was logged in the range, added up.
 class TotalsSection extends StatelessWidget {
-  const TotalsSection({
-    super.key,
-    required this.range,
-    required this.active,
-    required this.spacing,
-    required this.weekday,
-  });
+  const TotalsSection({super.key, required this.bundle});
 
-  final IntakeFactors range;
-  final IntakeFactors active;
-  final DoseSpacing spacing;
-  final WeekdayRhythm weekday;
+  final StatsBundle bundle;
 
   @override
   Widget build(BuildContext context) {
-    final restDays = range.days - active.days;
-
+    final doses = bundle.doses;
+    final gap = bundle.typicalGap;
     return Column(
       children: [
         FactRow(
-          label: 'Total intake',
-          value: '${formatGrams(range.grams)}g',
-          caption: '${range.doses} doses over ${range.days} days',
+          label: 'Total',
+          value: '${formatGrams(bundle.grams)} g',
+          caption: '$doses dose${doses == 1 ? '' : 's'}',
         ),
         FactRow(
-          label: 'Per active day',
-          value: '${formatAmount(active.gramsPerDay)}g',
-          caption: active.days == range.days
-              ? 'no rest days in range'
-              : '${active.days} active, $restDays rest',
+          label: 'Days with a dose',
+          value: '${bundle.daysLogged} of ${bundle.days.length}',
         ),
-        FactRow(
-          label: 'Doses per active day',
-          value: formatAmount(active.dosesPerDay),
-          caption: '${formatAmount(active.gramsPerDose)}g each',
-        ),
-        if (spacing.median != null)
+        if (gap != null)
           FactRow(
-            label: 'Typical gap',
-            value: formatGap(spacing.median!),
-            // Named precisely: the overnight break is excluded, or this would
-            // just be 24h divided by the dose count wearing a disguise.
-            caption: 'between doses on the same day',
+            label: 'Between doses',
+            value: formatGap(gap),
+            // Without the night, or this would only be 24 hours divided by
+            // the dose count.
+            caption: 'typical gap within a day',
           ),
-        if (weekday.busiest != null)
-          FactRow(
-            label: 'Heaviest day',
-            value: _weekdayName(weekday.busiest!),
-            caption: '${formatAmount(weekday.gramsByWeekday[weekday.busiest!])}'
-                'g average, against '
-                '${formatAmount(weekday.gramsByWeekday[weekday.quietest!])}g on '
-                '${_weekdayName(weekday.quietest!)}',
-          ),
-      ],
-    );
-  }
-}
-
-/// Everything ever logged, so the range picker above cannot make it move.
-class AllTimeSection extends StatelessWidget {
-  const AllTimeSection({super.key, required this.totals});
-
-  final GrandTotals totals;
-
-  @override
-  Widget build(BuildContext context) {
-    if (totals.doses == 0) return const SizedBox.shrink();
-
-    return Column(
-      children: [
-        FactRow(
-          label: 'Logged',
-          value: '${formatGrams(totals.grams)}g',
-          caption: '${totals.doses} doses, ${totals.strainsUsed} strains',
-        ),
-        FactRow(
-          label: 'Tracked',
-          value: '${totals.daysTracked} days',
-          caption: totals.firstDose == null
-              ? null
-              : 'since ${_dateLabel(totals.firstDose!)}',
-        ),
-        FactRow(
-          label: 'Active days',
-          value: '${totals.activeDays}',
-          caption: '${totals.daysTracked - totals.activeDays} rest days',
-        ),
-        FactRow(
-          label: 'Lifetime average',
-          value: '${formatAmount(totals.gramsPerActiveDay)}g',
-          caption: 'per active day, '
-              '${formatAmount(totals.dosesPerActiveDay)} doses',
-        ),
       ],
     );
   }
@@ -193,33 +125,3 @@ String formatGap(Duration gap) {
   if (minutes == 0) return '${hours}h';
   return '${hours}h ${minutes}m';
 }
-
-const _weekdays = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday',
-];
-
-String _weekdayName(int index) => _weekdays[index];
-
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-String _dateLabel(DateTime day) =>
-    '${day.day} ${_months[day.month - 1]} ${day.year}';

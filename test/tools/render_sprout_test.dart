@@ -44,12 +44,9 @@ void main() {
       canvas.translate(x, pad);
       VineNowStemPainter(
         xOffset: VineGeometry.offsetFor(0),
-        fromColor: accent,
         tipColor: accent,
         hasPrior: false,
-        live: true,
         dashOffset: -VineGeometry.liveDashTravel * t,
-        liveColor: accent,
         sproutPhase: t,
       ).paint(canvas, const Size(band, band));
       canvas.restore();

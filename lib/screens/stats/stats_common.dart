@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 
-/// Page chrome for stats: no cards, no boxes inside boxes. Sections are set
-/// apart by a quiet label, generous air and a rule that fades at both ends —
-/// the same device the home screen uses under its status line.
+/// Page chrome for stats: no cards, no labels over headings. Each section is
+/// opened by the sentence it exists to say, set in the serif, and what
+/// follows is the evidence for it.
 class StatsSection extends StatelessWidget {
-  const StatsSection({super.key, required this.label, required this.child});
+  const StatsSection({
+    super.key,
+    required this.title,
+    this.detail,
+    required this.child,
+  });
 
-  final String label;
+  final String title;
+  final String? detail;
   final Widget child;
 
   @override
@@ -16,27 +22,75 @@ class StatsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 26),
+        const SizedBox(height: 34),
         const FadedRule(),
+        const SizedBox(height: 24),
+        SectionTitle(title),
+        if (detail != null) ...[
+          const SizedBox(height: 6),
+          Text(detail!, style: quietStyle(context)),
+        ],
         const SizedBox(height: 18),
-        Text(
-          label.toUpperCase(),
-          style: AppType.eyebrow(context.c.textTertiary),
-        ),
-        const SizedBox(height: 14),
         child,
       ],
     );
   }
 }
 
+class SectionTitle extends StatelessWidget {
+  const SectionTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        child: Text(
+          text,
+          style: AppType.display(
+            size: 26,
+            height: 1.1,
+            color: context.c.textPrimary,
+          ),
+        ),
+      );
+}
+
 /// Quiet secondary line — the register the home screen's status line uses.
 TextStyle quietStyle(BuildContext context) => TextStyle(
       color: context.c.textSecondary,
-      fontSize: 13,
+      fontSize: 14,
+      height: 1.4,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+/// How a drawing is to be read, and axis text.
+TextStyle captionStyle(BuildContext context) => TextStyle(
+      fontFamily: AppType.sans,
+      color: context.c.textTertiary,
+      fontSize: 12,
       height: 1.35,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+
+/// A column of figures grows with the system text size, at a little over half
+/// its pace so the drawing beside it keeps some room.
+double columnWidth(BuildContext context, double width) {
+  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  return width * (scale <= 1 ? 1 : 1 + (scale - 1) * 0.6);
+}
+
+/// Painted text cannot wrap, so it follows the system size only this far.
+TextScaler chartTextScaler(BuildContext context) =>
+    MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+
+TextPainter chartText(String text, TextStyle style, TextScaler scaler) =>
+    TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
 
 class FadedRule extends StatelessWidget {
   const FadedRule({super.key});
@@ -70,21 +124,4 @@ String formatAmount(double value) {
   final rounded = (value * 10).roundToDouble() / 10;
   if (rounded == rounded.roundToDouble()) return rounded.toStringAsFixed(0);
   return rounded.toStringAsFixed(1);
-}
-
-/// A signed whole percent, or an em dash when there is no honest number.
-String formatDelta(double? percent) {
-  if (percent == null) return '—';
-  final rounded = percent.abs().round();
-  if (rounded == 0) return 'flat';
-  return '${percent < 0 ? '−' : '+'}$rounded%';
-}
-
-/// Up is the direction worth noticing on a tolerance-managed habit, so it
-/// takes the caution colour; down takes the calm one. Flat stays neutral —
-/// steady is not an achievement to celebrate, just the normal state.
-Color deltaColor(BuildContext context, double? percent, {double band = 8}) {
-  final c = context.c;
-  if (percent == null || percent.abs() < band) return c.textTertiary;
-  return percent > 0 ? c.caution : c.positive;
 }

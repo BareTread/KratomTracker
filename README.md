@@ -5,11 +5,11 @@ with light and dark themes. All data stays on the device — no account, no netw
 analytics.
 
 - **Package**: `org.kratomtracker.plus`
-- **Current release**: 2.21.0+32 (`pubspec.yaml`, mirrored in
+- **Current release**: 2.22.0+33 (`pubspec.yaml`, mirrored in
   `lib/constants/app_version.dart` and enforced by `test/app_version_test.dart`)
 - **Flutter**: 3.44.x stable, Dart SDK `^3.5.4`
 - **Min Android**: API 24 (7.0)
-- **Previous release**: [v2.18.1](https://github.com/BareTread/KratomTracker/releases/tag/v2.18.1)
+- **Last GitHub release**: [v2.18.1](https://github.com/BareTread/KratomTracker/releases/tag/v2.18.1)
 
 ## What it does
 
@@ -20,8 +20,23 @@ analytics.
   botanical "vine": a painted stem with one leaf mark per dose, and a live dashed tail
   running from the last dose down to a NOW node so elapsed time is readable at a glance.
 - **Strains** — around thirty, each with its own colour and leaf shape. Stock tracking.
-- **Stats & reports** — range-aware totals, trajectory and rotation insights, a 30-day
-  herbarium, per-strain breakdowns, and CSV/JSON export and import.
+- **Stats & reports** — your ordinary level and when it last changed, today against
+  ordinary days, a 30-day herbarium, the whole log on one plate, per-strain breakdowns,
+  CSV and JSON export, and JSON import.
+
+## 2.22.0
+
+- Stats is rebuilt around one question: what is ordinary for you, and has it moved? The
+  first line says it ("Four doses a day, since late July") and a vine draws the whole
+  log, with a leaf where the level changed. Touch it to read any stretch.
+- A change is shown by part of the day, before and since. A smaller or bigger usual dose
+  is named too, even when the number of doses stays the same.
+- Today is compared with the same time on up to 28 earlier days, never with a full day.
+- 90d and All draw every dose at its time of day, so habits show as columns.
+- Three or more empty days are a break in the log: left out of averages, drawn as
+  dashes where they are wide enough to see.
+  Empty days say "nothing logged", not "rest day".
+- Gone: percentages of drift, streaks, weekday rhythm, and colours for up and down.
 
 ## 2.21.0
 
@@ -95,12 +110,14 @@ analytics.
 ```
 lib/
 ├── constants/      app_version.dart (kept in sync with pubspec)
-├── domain/         analytics, date maths, strain usage rollups
-├── models/         Dosage, Strain, Effect, Settings (+ _coerce.dart for tolerant parsing)
+├── domain/         habit_service (levels, breaks, today's pace), analytics, date maths,
+│                   strain usage rollups
+├── models/         Dosage, Strain, Settings (+ _coerce.dart for tolerant parsing)
 ├── providers/      KratomProvider (all state), ThemeProvider (builds both themes)
 ├── theme/          app_theme.dart: AppColors (light + dark), AppType, AppMotion
 ├── screens/
 │   ├── home/       day card, dosage list, calendar strip, FAB menu, empty state
+│   ├── stats/      one file per section; the readings are worded in stats_words.dart
 │   └── *.dart      manage, strains, stats, report, privacy, terms
 └── widgets/        forms and sheets, plus the two painters below
 ```
@@ -109,7 +126,7 @@ Two files carry the visual identity and deserve care:
 
 - `lib/widgets/vine_painter.dart` — `VineGeometry` (where the stem sits relative to the
   marks), `VineRhythm` (adaptive vertical spacing, computed per layout from the viewport
-  height and the dose count), and the three stem painters.
+  height and the dose count), and the stem painters.
 - `lib/widgets/strain_mark.dart` — `LeafMarkPainter`, which draws every strain's leaf
   shape at one shared optical weight.
 
@@ -122,8 +139,8 @@ Rules the UI does not break:
 3. **Everything else is warm ink/paper neutrals** (`AppColors`, dark and light). Take colours
    from `context.c`; do not hard-code.
 4. **Two typefaces, bundled in `assets/fonts`:** Hanken Grotesk (`AppType.sans`) for UI,
-   Instrument Serif (`AppType.display`) for figures and screen titles only. Tracked-caps
-   labels are reserved for Stats section heads; labels elsewhere are sentence-case grey.
+   Instrument Serif (`AppType.display`) for figures, screen titles and the sentence that
+   opens each Stats section. No tracked-caps section labels; labels are sentence-case grey.
    `CustomPainter` text does not inherit the theme font; set `fontFamily` explicitly.
 5. **Show the exception, not the default.**
 
@@ -152,9 +169,25 @@ Decided with the user; do not drift back:
   Picking a strain fills its last amount, and Log names both; one-tap logs and deletes
   offer Undo for 4 seconds.
 
+### What Stats may say
+
+Stats is a mirror, not a coach. The rules in `lib/domain/habit_service.dart` were tested
+on simulated logs and one real one; loosen them only with new evidence.
+
+- State what the log holds, in the same words and ink for a rise and a fall. No advice,
+  prediction, streak, score or praise.
+- Today is unfinished: compare it only with the same time on other days. Nothing logged
+  yet is never "behind".
+- An empty day is "nothing logged". Three in a row are a break: out of every average, and
+  no change is dated inside one unless the days around it say so.
+- A level needs three weeks and a step of 0.4 doses a day. Its date is "late July",
+  never a day.
+- Tried and cut because the evidence did not hold: heavier-day analysis, overnight-gap
+  changes, weekday patterns, drift percentages.
+
 In the Stats 30-day herbarium, each stem runs midnight to midnight. Each leaf is a dose
 at its time, with length in grams on a shared scale and colour by strain; a bud marks a
-rest day. The heaviest day shows its total. The week strip uses the same encoding with a
+day with nothing logged. The heaviest day shows its total. The week strip uses the same encoding with a
 scale shared across that week.
 
 ## Build
@@ -170,6 +203,7 @@ flutter build appbundle --release
 flutter test test/tools/design_shots_test.dart --dart-define=SHOTS_DIR=/abs/dir
 flutter test test/tools/home_shots_test.dart --dart-define=SHOTS_DIR=/abs/dir
 flutter test test/tools/sprig_shots_test.dart --dart-define=SHOTS_DIR=/abs/dir
+flutter test test/tools/render_stats_test.dart --dart-define=SHOTS_DIR=/abs/dir  # whole Stats pages
 #   -> <dir>/<dark|light>_<home|home_past|home2|strains|stats|manage|adddose>.png
 ```
 
@@ -244,7 +278,7 @@ Jetifier heap failure, Flutter API deprecations, and remaining public-facing old
 
 Recovery-hardening items still open:
 
-1. Reject or bound malformed/far-future timestamps before all-range Theil–Sen work.
+1. Reject or bound malformed timestamps on import. Stats already leaves out days that have not come.
 2. Review batching storage commits separately; the shipped per-key journal remains in use.
 3. Replace the iOS bundle ID placeholder before an iOS release.
 

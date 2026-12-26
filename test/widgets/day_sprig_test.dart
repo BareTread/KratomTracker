@@ -160,8 +160,8 @@ void main() {
       expect(daySprigLabel(day, [dose(6)]), 'Mon 16 Nov, 1 dose, 6 g');
     });
 
-    test('an empty day is a rest day', () {
-      expect(daySprigLabel(day, const []), 'Mon 16 Nov, rest day');
+    test('an empty day claims only that nothing was logged', () {
+      expect(daySprigLabel(day, const []), 'Mon 16 Nov, nothing logged');
     });
   });
 

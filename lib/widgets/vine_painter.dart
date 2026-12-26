@@ -282,64 +282,6 @@ class VineRhythm {
   int get hashCode => Object.hash(rowPitch, gapStrip, nowPitch);
 }
 
-/// Paint a cubic stem three times: wide low-opacity aura, core, hairline.
-/// Solid strokes only — no MaskFilter blur (expensive on real Android GPUs).
-void paintVinePath(
-  Canvas canvas,
-  Path path, {
-  required Offset gradientStart,
-  required Offset gradientEnd,
-  required Color fromColor,
-  required Color toColor,
-  double coreWidth = VineGeometry.coreWidth,
-}) {
-  final auraFrom = fromColor.withValues(alpha: VineGeometry.auraOpacity);
-  final auraTo = toColor.withValues(alpha: VineGeometry.auraOpacity);
-  final coreFrom = fromColor.withValues(alpha: VineGeometry.coreOpacity);
-  final coreTo = toColor.withValues(alpha: VineGeometry.coreOpacity);
-
-  canvas.drawPath(
-    path,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = VineGeometry.auraWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true
-      ..shader = ui.Gradient.linear(gradientStart, gradientEnd, [
-        auraFrom,
-        auraTo,
-      ]),
-  );
-
-  canvas.drawPath(
-    path,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = coreWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true
-      ..shader = ui.Gradient.linear(gradientStart, gradientEnd, [
-        coreFrom,
-        coreTo,
-      ]),
-  );
-
-  canvas.drawPath(
-    path,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = VineGeometry.hairlineWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true
-      ..color = VineGeometry.hairlineColor.withValues(
-        alpha: VineGeometry.hairlineOpacity,
-      ),
-  );
-}
-
 /// Dash [source] with [pattern] (on, off, on, off…) and a phase [offset].
 /// Positive offset advances the pattern along the path (i.e. animating offset
 /// negative makes dashes travel toward the tip).
@@ -650,27 +592,21 @@ class VineGapStemPainter extends CustomPainter {
 }
 
 /// Terminal shoot into the NOW disc. On an empty today [hasPrior] is false
-/// and a short young-shoot curve rises into the tip. When [live] is true the
-/// stem is the animated dashed cyan tail.
+/// and a short young-shoot curve rises into the tip. The stem is the
+/// animated dashed cyan tail.
 class VineNowStemPainter extends CustomPainter {
   const VineNowStemPainter({
     required this.xOffset,
-    required this.fromColor,
     required this.tipColor,
     required this.hasPrior,
-    this.live = false,
     this.dashOffset = 0,
-    this.liveColor,
     this.sproutPhase,
   });
 
   final double xOffset;
-  final Color fromColor;
   final Color tipColor;
   final bool hasPrior;
-  final bool live;
   final double dashOffset;
-  final Color? liveColor;
 
   /// Empty-day sprout cycle position, 0→1. Null draws the shoot fully grown.
   final double? sproutPhase;
@@ -722,34 +658,22 @@ class VineNowStemPainter extends CustomPainter {
         Rect.fromLTRB(0, 0, size.width, top.dy + (tip.dy - top.dy) * grown),
       );
     }
-    if (live) {
-      paintLiveTail(
-        canvas,
-        path,
-        color: liveColor ?? tipColor,
-        dashOffset: dashOffset,
-        cacheKey: ('now', size.width, size.height, xOffset, hasPrior),
-      );
-    } else {
-      paintVinePath(
-        canvas,
-        path,
-        gradientStart: top,
-        gradientEnd: tip,
-        fromColor: fromColor,
-        toColor: tipColor,
-      );
-    }
+    paintLiveTail(
+      canvas,
+      path,
+      color: tipColor,
+      dashOffset: dashOffset,
+      cacheKey: ('now', size.width, size.height, xOffset, hasPrior),
+    );
     if (grown < 1) canvas.restore();
 
     // Terminal disc.
     if (bud > 0) {
-      final discColor = live ? (liveColor ?? tipColor) : tipColor;
       canvas.drawCircle(
         tip,
         5.5 * bud,
         Paint()
-          ..color = discColor
+          ..color = tipColor
           ..style = PaintingStyle.fill
           ..isAntiAlias = true,
       );
@@ -757,7 +681,7 @@ class VineNowStemPainter extends CustomPainter {
         tip,
         5.5 * bud,
         Paint()
-          ..color = discColor.withValues(alpha: 0.3)
+          ..color = tipColor.withValues(alpha: 0.3)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 7 * bud
           ..isAntiAlias = true,
@@ -770,11 +694,8 @@ class VineNowStemPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant VineNowStemPainter old) =>
       old.xOffset != xOffset ||
-      old.fromColor != fromColor ||
       old.tipColor != tipColor ||
       old.hasPrior != hasPrior ||
-      old.live != live ||
       old.dashOffset != dashOffset ||
-      old.liveColor != liveColor ||
       old.sproutPhase != sproutPhase;
 }

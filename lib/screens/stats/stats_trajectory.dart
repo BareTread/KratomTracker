@@ -1,304 +1,496 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../domain/date_utils.dart';
+import '../../domain/habit_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/vine_painter.dart';
-import 'stats_bundle.dart';
+import '../../widgets/day_sprig.dart' show sprigLeafPath;
+import '../../widgets/vine_painter.dart' show dashPath;
 import 'stats_common.dart';
+import 'stats_words.dart';
 
-/// Daily grams as a faint texture with the trailing 28-day median drawn over
-/// it as a vine. The days are the ground, the line is the figure — no legend
-/// needed to tell them apart, because one of them is obviously the subject.
-class TrajectoryChart extends StatelessWidget {
-  const TrajectoryChart({super.key, required this.bundle});
+/// The whole log as one stem. Its height is the level, in doses a day; it
+/// runs flat for as long as nothing lasting changed and climbs or drops where
+/// something did, with a leaf at the turn. The grass under it is the evidence:
+/// one blade a week, as tall as that week really was. Where nothing was
+/// logged there is no grass, and the stem is only a dotted guess.
+class LevelVine extends StatefulWidget {
+  const LevelVine({super.key, required this.reading});
 
-  static const double height = 156;
+  final HabitReading reading;
 
-  final StatsBundle bundle;
+  @override
+  State<LevelVine> createState() => _LevelVineState();
+}
+
+class _LevelVineState extends State<LevelVine> {
+  static const double _height = 210;
+
+  /// The first day of the touched blade: blades regroup with the width.
+  int? _selected;
+
+  @override
+  void didUpdateWidget(LevelVine old) {
+    super.didUpdateWidget(old);
+    if (old.reading != widget.reading) _selected = null;
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Semantics(
-      container: true,
-      label: 'Daily grams ${bundle.selected.phrase}, with a trailing '
-          '$trajectoryWindowDays-day median trend line.',
-      child: SizedBox(
-        height: height,
-        width: double.infinity,
-        child: CustomPaint(
-          painter: _TrajectoryPainter(
-            days: bundle.days,
-            grams: bundle.dailyGrams,
-            trend: bundle.trend,
-            day: c.textSecondary,
-            // Ink, not cyan: cyan is reserved for "now" and "act".
-            lineFrom: c.textTertiary,
-            lineTo: c.textPrimary,
-            axis: c.hairline,
-            labelColor: c.textTertiary,
-            medianColor: c.textSecondary,
+    final reading = widget.reading;
+    final scaler = chartTextScaler(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final blades = vineBlades(reading.days, reading.breaks, width);
+        VineBlade bladeAt(int day) => blades.lastWhere(
+              (blade) => blade.first <= day,
+              orElse: () => blades.first,
+            );
+        final selected = _selected == null || blades.isEmpty
+            ? null
+            : bladeAt(_selected!);
+
+        void select(Offset at) {
+          final x = (at.dx / _VinePainter.plotWidth(width)).clamp(0.0, 1.0);
+          final day = (x * reading.days.length).floor();
+          final first = bladeAt(day).first;
+          if (first != _selected) setState(() => _selected = first);
+        }
+
+        return Semantics(
+          label: _spoken(reading),
+          excludeSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => select(d.localPosition),
+                onHorizontalDragStart: (d) => select(d.localPosition),
+                onHorizontalDragUpdate: (d) => select(d.localPosition),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: AppMotion.reduced(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 1100),
+                  curve: AppMotion.emphasized,
+                  builder: (context, grown, _) => RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(width, _height + scaler.scale(20)),
+                      painter: _VinePainter(
+                        reading: reading,
+                        blades: blades,
+                        selected: selected,
+                        grown: grown,
+                        colors: c,
+                        scaler: scaler,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                selected == null
+                    ? 'Doses a day, one line per '
+                        '${blades.isEmpty ? 'day' : _span(blades.last.span)}'
+                    : _bladeWords(selected, reading),
+                style: captionStyle(context).copyWith(
+                  color: selected == null ? null : c.textPrimary,
+                ),
+              ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-class _TrajectoryPainter extends CustomPainter {
-  const _TrajectoryPainter({
-    required this.days,
-    required this.grams,
-    required this.trend,
-    required this.day,
-    required this.lineFrom,
-    required this.lineTo,
-    required this.axis,
-    required this.labelColor,
-    required this.medianColor,
+String _span(int days) => switch (days) {
+      1 => 'day',
+      7 => 'week',
+      14 => 'two weeks',
+      28 => 'four weeks',
+      _ => '$days days',
+    };
+
+String _bladeWords(VineBlade blade, HabitReading reading) {
+  final from = reading.days[blade.first].day;
+  final year = from.year == reading.now.year ? '' : ' yyyy';
+  final date = DateFormat('d MMM$year').format(from);
+  final head = blade.span == 1
+      ? DateFormat('EEE d MMM$year').format(from)
+      : '${capitalised(_span(blade.end - blade.first))} from $date';
+  final level = blade.dosesPerDay;
+  final out = blade.leftOut;
+  if (level == null) return '$head: nothing logged';
+  return blade.span == 1
+      ? '$head: ${formatAmount(level)} '
+          'dose${level == 1 ? '' : 's'}, ${formatAmount(blade.gramsPerDay)} g'
+      : '$head: ${formatAmount(level)} doses a day, '
+          '${formatAmount(blade.gramsPerDay)} g a day'
+          '${out == 0 ? '' : ', leaving out $out empty day${out == 1 ? '' : 's'}'}';
+}
+
+String _spoken(HabitReading reading) {
+  final month = DateFormat('MMMM yyyy');
+  return 'Doses a day over time. ${[
+    for (final chapter in reading.chapters)
+      '${month.format(chapter.start)} to ${month.format(chapter.end)}: '
+          'about ${formatAmount(chapter.dosesPerDay)}',
+  ].join('. ')}';
+}
+
+/// One blade: the days from index [first] up to [end], averaged over those not
+/// inside a break. [dosesPerDay] is null when all of them were. [span] is the
+/// usual width; the oldest blade can be somewhat wider or narrower.
+class VineBlade {
+  const VineBlade(
+    this.first,
+    this.end,
+    this.span,
+    this.dosesPerDay,
+    this.gramsPerDay,
+    this.leftOut,
+  );
+
+  final int first;
+  final int end;
+  final int span;
+  final double? dosesPerDay;
+  final double gramsPerDay;
+
+  /// Break days among them.
+  final int leftOut;
+}
+
+/// Daily blades while they fit, then whole weeks, then more. Counted back
+/// from yesterday, so the newest blade is always a full one.
+List<VineBlade> vineBlades(
+  List<HabitDay> days,
+  List<({DateTime first, DateTime last})> breaks,
+  double width,
+) {
+  if (days.isEmpty) return const [];
+  final span = [1, 7, 14, 28].firstWhere(
+    (s) => width / (days.length / s) >= 4.2,
+    orElse: () => 28,
+  );
+  final broken = List.filled(days.length, false);
+  final origin = days.first.day;
+  for (final gap in breaks) {
+    final from = daysBetween(origin, gap.first);
+    final to = daysBetween(origin, gap.last);
+    for (var i = from; i <= to; i++) {
+      broken[i] = true;
+    }
+  }
+  final blades = <VineBlade>[];
+  for (var end = days.length; end > 0; end = blades.last.first) {
+    // A stub of a week at the start joins the week after it.
+    final first = end - span < span / 2 ? 0 : end - span;
+    var doses = 0;
+    var grams = 0.0;
+    var seen = 0;
+    for (var i = first; i < end; i++) {
+      if (broken[i]) continue;
+      seen++;
+      doses += days[i].count;
+      grams += days[i].grams;
+    }
+    blades.add(
+      VineBlade(
+        first,
+        end,
+        span,
+        seen == 0 ? null : doses / seen,
+        seen == 0 ? 0 : grams / seen,
+        end - first - seen,
+      ),
+    );
+  }
+  return blades.reversed.toList();
+}
+
+class _VinePainter extends CustomPainter {
+  const _VinePainter({
+    required this.reading,
+    required this.blades,
+    required this.selected,
+    required this.grown,
+    required this.colors,
+    required this.scaler,
   });
 
-  final List<DateTime> days;
-  final List<double> grams;
-  final List<double> trend;
-  final Color day;
-  final Color lineFrom;
-  final Color lineTo;
-  final Color axis;
-  final Color labelColor;
-  final Color medianColor;
+  final HabitReading reading;
+  final List<VineBlade> blades;
+  final VineBlade? selected;
+  final double grown;
+  final AppColors colors;
+  final TextScaler scaler;
 
-  static const double _topPad = 15;
-  static const double _bottomPad = 29;
+  /// Room past yesterday for the tip.
+  static double plotWidth(double width) => width - 14;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (days.isEmpty || size.width <= 0) return;
-    final plotBottom = size.height - _bottomPad;
-    final plotHeight = plotBottom - _topPad;
-    if (plotHeight <= 0) return;
+    final days = reading.days;
+    if (days.isEmpty) return;
+    final base = size.height - scaler.scale(20);
+    final plot = plotWidth(size.width);
+    double x(num day) => day / days.length * plot;
 
-    var peak = 0.0;
-    for (final value in grams) {
-      if (value > peak) peak = value;
+    var peak = 1.0;
+    for (final blade in blades) {
+      peak = math.max(peak, blade.dosesPerDay ?? 0);
     }
-    for (final value in trend) {
-      if (value > peak) peak = value;
-    }
-    final ceiling = _niceCeiling(peak <= 0 ? 1 : peak * 1.08);
-    double y(double value) =>
-        plotBottom - (value / ceiling).clamp(0.0, 1.0) * plotHeight;
+    // The figures over the stem need a line of their own above the grass.
+    final top = scaler.scale(26);
+    double y(double level) => base - level / peak * (base - top);
 
-    final step = size.width / days.length;
-    double x(int i) => step * (i + 0.5);
-
-    // Ceiling reference: dashed so it reads as a measure, not as a frame.
-    canvas.drawPath(
-      dashPath(
-        Path()
-          ..moveTo(0, y(ceiling))
-          ..lineTo(size.width, y(ceiling)),
-        pattern: const [2, 6],
-      ),
-      Paint()
-        ..color = axis
-        ..strokeWidth = 1
-        ..style = PaintingStyle.stroke,
-    );
-
-    // One day, one stroke — until the days are thinner than the strokes. Past
-    // that, drawing them all just stacks translucent ink on the same pixel
-    // until eighteen months reads as a solid grey slab. So bucket the days
-    // into columns roughly 2.5px apart and let each column show its tallest
-    // day: the spikes survive, the haze does not.
-    const minStep = 2.5;
-    final columns = step >= minStep
-        ? [for (var i = 0; i < grams.length; i++) (x: x(i), value: grams[i])]
-        : _bucket(grams, size.width, minStep);
-    final barWidth = (step * 0.5).clamp(1.0, 3.5);
-    // Days need to read as ground against the ink-dark surface: tertiary at
-    // the old 0.36 alpha vanished in dark theme. Secondary text at half
-    // alpha keeps them plainly behind the accent vine without tinting them.
-    final barPaint = Paint()
-      ..color = day.withValues(alpha: 0.5)
-      ..strokeWidth = barWidth
-      ..strokeCap = barWidth >= 2 ? StrokeCap.round : StrokeCap.butt
-      ..isAntiAlias = true;
-    for (final column in columns) {
-      if (column.value <= 0) continue;
+    final gap = blades.isEmpty ? 4.0 : x(blades.last.span);
+    final stroke = (gap * 0.34).clamp(1.2, 3.0);
+    for (final blade in blades) {
+      final level = blade.dosesPerDay;
+      if (level == null || level <= 0) continue;
+      final at = x((blade.first + blade.end) / 2);
+      final lit = identical(blade, selected);
       canvas.drawLine(
-        Offset(column.x, plotBottom),
-        Offset(column.x, y(column.value)),
-        barPaint,
+        Offset(at, base),
+        Offset(at, y(level)),
+        Paint()
+          ..color = lit
+              ? colors.textPrimary
+              : colors.textTertiary.withValues(alpha: 0.42)
+          ..strokeWidth = lit ? stroke + 0.8 : stroke
+          ..strokeCap = StrokeCap.round,
       );
     }
-
-    // Zero baseline on top of the bars' feet: they end exactly on it and
-    // would bury it if it were painted under them. 1px hairline reads
-    // stronger than the half-alpha bars, so the "0" has something to sit on.
     canvas.drawLine(
-      Offset(0, plotBottom),
-      Offset(size.width, plotBottom),
+      Offset(0, base),
+      Offset(size.width, base),
       Paint()
-        ..color = axis
+        ..color = colors.hairline
         ..strokeWidth = 1,
     );
+    _months(canvas, base, x, plot);
 
-    if (trend.isNotEmpty) {
-      final points = [
-        for (var i = 0; i < trend.length; i++) Offset(x(i), y(trend[i])),
-      ];
-      final path = Path()..moveTo(points.first.dx, points.first.dy);
-      if (points.length == 1) {
-        path.lineTo(points.first.dx + 0.5, points.first.dy);
+    // The stem grows in from the first day.
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(-2, 0, 2 + size.width * grown, size.height));
+    final origin = days.first.day;
+    int index(DateTime day) => daysBetween(origin, day);
+    final ink = Paint()
+      ..color = colors.textPrimary
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final chapters = reading.chapters;
+    final solid = Path();
+    final guessed = Path();
+    Offset? pen;
+    for (var i = 0; i < chapters.length; i++) {
+      final chapter = chapters[i];
+      final level = y(chapter.dosesPerDay);
+      final from = index(chapter.start);
+      final to = index(chapter.end) + 1;
+      var start = Offset(x(from), level);
+      if (pen != null) {
+        if (x(from) - pen.dx > 1.5) {
+          // Days between the two are a break: joined, but only as a guess.
+          _join(guessed, pen, start);
+        } else {
+          final reach = math.min(
+            13.0,
+            math.min(x(to) - x(from), pen.dx) * 0.45,
+          );
+          start = Offset(x(from) + reach, level);
+          _join(solid, Offset(pen.dx - reach, pen.dy), start);
+        }
       }
-      // Quadratics through segment midpoints: smooth without inventing
-      // wiggles the median does not have.
-      for (var i = 1; i < points.length; i++) {
-        final mid = Offset(
-          (points[i - 1].dx + points[i].dx) / 2,
-          (points[i - 1].dy + points[i].dy) / 2,
-        );
-        path.quadraticBezierTo(
-          points[i - 1].dx,
-          points[i - 1].dy,
-          mid.dx,
-          mid.dy,
-        );
+      final last = i == chapters.length - 1;
+      final next = last ? null : chapters[i + 1];
+      final meets = next != null && index(next.start) == to;
+      final end = meets
+          ? x(to) - math.min(13.0, math.min(x(index(next.end) + 1) - x(to), x(to)) * 0.45)
+          : x(to);
+      // Short breaks inside the level.
+      var at = start.dx;
+      for (final gap in reading.breaks) {
+        final a = index(gap.first);
+        final b = index(gap.last) + 1;
+        if (a < from || b > to) continue;
+        if (x(b) - x(a) < 3) continue;
+        solid
+          ..moveTo(at, level)
+          ..lineTo(math.max(at, x(a)), level);
+        guessed
+          ..moveTo(math.max(at, x(a)), level)
+          ..lineTo(x(b), level);
+        at = x(b);
       }
-      path.lineTo(points.last.dx, points.last.dy);
-
-      paintVinePath(
-        canvas,
-        path,
-        gradientStart: points.first,
-        gradientEnd: points.last,
-        fromColor: lineFrom,
-        toColor: lineTo,
-        coreWidth: 2.2,
-      );
-
-      // Terminal disc, same idiom as the vine's NOW tip: the line ends on
-      // today rather than trailing off.
-      canvas.drawCircle(points.last, 3.2, Paint()..color = lineTo);
-      canvas.drawCircle(
-        points.last,
-        3.2,
-        Paint()
-          ..color = lineTo.withValues(alpha: 0.28)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5,
-      );
+      solid
+        ..moveTo(at, level)
+        ..lineTo(math.max(at, end), level);
+      pen = Offset(x(to), level);
     }
 
-    // The scale explains itself: ceiling over its dashed line, the solid
-    // hairline as zero (a "0" glyph there collided with the first bar), and
-    // the vine's level named at the top-right —
-    // out of the plot, so no bar or line ever crosses a glyph.
-    _text(canvas, '${_trim(ceiling)}g', Offset(0, y(ceiling) - 14), false);
-    if (trend.isNotEmpty && trend.last > 0) {
-      _text(
-        canvas,
-        'median ${trend.last < 0.05 ? '<0.1' : formatAmount(trend.last)}g',
-        Offset(size.width, y(ceiling) - 14),
-        true,
-        color: medianColor,
-        fontSize: 11,
-      );
+    final tip = Offset(size.width - 6, pen?.dy ?? base);
+    if (pen != null) {
+      // Empty since: a guess, whether or not logging resumed today.
+      final toTip = x(days.length) - pen.dx > 0.5 ? guessed : solid;
+      toTip
+        ..moveTo(pen.dx, pen.dy)
+        ..lineTo(tip.dx, tip.dy);
     }
-    final format = DateFormat('MMM d');
-    _text(
-      canvas,
-      format.format(days.first),
-      Offset(0, plotBottom + 15),
-      false,
+    // A halo in the ground colour lifts the stem off the grass.
+    canvas.drawPath(
+      solid,
+      Paint()
+        ..color = colors.surfaceSunken.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7,
     );
-    if (days.length > 1) {
-      _text(
-        canvas,
-        format.format(days.last),
-        Offset(size.width, plotBottom + 15),
-        true,
+    canvas.drawPath(solid, ink);
+    canvas.drawPath(
+      dashPath(guessed, pattern: const [2, 6]),
+      Paint()
+        ..color = colors.textTertiary
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round,
+    );
+
+    double? named;
+    for (var i = 0; i < chapters.length; i++) {
+      final chapter = chapters[i];
+      final last = i == chapters.length - 1;
+      final from = x(index(chapter.start));
+      final to = last ? size.width - 14 : x(index(chapter.end) + 1);
+      final level = y(chapter.dosesPerDay);
+      if (i > 0 && !chapter.afterLongBreak) {
+        final up = chapter.dosesPerDay > chapters[i - 1].dosesPerDay;
+        canvas.drawPath(
+          sprigLeafPath(
+            Offset(from, (level + y(chapters[i - 1].dosesPerDay)) / 2),
+            17,
+            up ? -math.pi * 0.78 : -math.pi * 0.22,
+            bend: up ? 0.35 : -0.35,
+          ),
+          Paint()..color = colors.textPrimary,
+        );
+      }
+      // The same level again after a break needs no second figure.
+      final known = named;
+      if (!last &&
+          known != null &&
+          (chapter.dosesPerDay - known).abs() < minLevelStep) {
+        continue;
+      }
+      final figure = chartText(
+        chapter.dosesPerDay.toStringAsFixed(1),
+        AppType.display(size: 22, color: colors.textPrimary),
+        scaler,
       );
+      if (to - from < figure.width + 8) continue;
+      named = chapter.dosesPerDay;
+      // Over the grass it stands on, not in it.
+      final left = last ? to - figure.width : from + (i == 0 ? 0 : 10);
+      var ceiling = level;
+      for (final blade in blades) {
+        final at = x((blade.first + blade.end) / 2);
+        if (blade.dosesPerDay == null) continue;
+        if (at < left - 4 || at > left + figure.width + 4) continue;
+        ceiling = math.min(ceiling, y(blade.dosesPerDay!));
+      }
+      figure.paint(canvas, Offset(left, ceiling - figure.height - 3));
+    }
+    canvas.restore();
+
+    if (pen != null && grown > 0.92) {
+      canvas.drawCircle(
+        tip,
+        9,
+        Paint()..color = colors.accent.withValues(alpha: 0.28),
+      );
+      canvas.drawCircle(tip, 5, Paint()..color = colors.accent);
     }
   }
 
-  void _text(
+  static void _join(Path path, Offset a, Offset b) {
+    final middle = (a.dx + b.dx) / 2;
+    path
+      ..moveTo(a.dx, a.dy)
+      ..cubicTo(middle, a.dy, middle, b.dy, b.dx, b.dy);
+  }
+
+  void _months(
     Canvas canvas,
-    String value,
-    Offset at,
-    bool rightAlign, {
-    Color? color,
-    double fontSize = 10.5,
-    bool vCenter = false,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: value,
-        style: TextStyle(
-          fontFamily: AppType.sans,
-          color: color ?? labelColor,
-          fontSize: fontSize,
-          fontWeight: FontWeight.w500,
-          height: 1.2,
-        ),
-      ),
-      textDirection: ui.TextDirection.ltr,
-    )..layout();
-    painter.paint(
-      canvas,
-      Offset(
-        rightAlign ? at.dx - painter.width : at.dx,
-        vCenter ? at.dy - painter.height / 2 : at.dy,
-      ),
+    double base,
+    double Function(num) x,
+    double plot,
+  ) {
+    final days = reading.days;
+    final style = TextStyle(
+      fontFamily: AppType.sans,
+      fontSize: 11.5,
+      color: colors.textTertiary,
     );
+    final months = <DateTime>[];
+    var month = DateTime(days.first.day.year, days.first.day.month + 1);
+    while (!month.isAfter(days.last.day)) {
+      months.add(month);
+      month = DateTime(month.year, month.month + 1);
+    }
+    if (months.isEmpty) {
+      final text = chartText(
+        DateFormat('d MMM').format(days.first.day),
+        style,
+        scaler,
+      );
+      text.paint(canvas, Offset(0, base + 6));
+      return;
+    }
+    final room = plot / (days.length / 30.4);
+    final step = [1, 2, 3, 6, 12].firstWhere(
+      (s) => s * room >= scaler.scale(44),
+      orElse: () => 12,
+    );
+    for (final month in months) {
+      if ((month.month - 1) % step != 0) continue;
+      final at = x(daysBetween(days.first.day, month));
+      canvas.drawLine(
+        Offset(at, base),
+        Offset(at, base + 4),
+        Paint()
+          ..color = colors.textTertiary
+          ..strokeWidth = 1,
+      );
+      final text = chartText(
+        month.month == 1
+            ? DateFormat('yyyy').format(month)
+            : DateFormat('MMM').format(month),
+        style,
+        scaler,
+      );
+      if (at + 4 + text.width > plot + 14) continue;
+      text.paint(canvas, Offset(at + 4, base + 6));
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _TrajectoryPainter old) =>
-      old.days != days ||
-      old.grams != grams ||
-      old.trend != trend ||
-      old.day != day ||
-      old.lineFrom != lineFrom ||
-      old.lineTo != lineTo ||
-      old.axis != axis ||
-      old.labelColor != labelColor ||
-      old.medianColor != medianColor;
+  bool shouldRepaint(covariant _VinePainter old) =>
+      old.reading != reading ||
+      old.selected != selected ||
+      old.grown != grown ||
+      old.colors != colors ||
+      old.scaler != scaler ||
+      old.blades.length != blades.length;
 }
-
-/// Collapse a long day series into evenly spaced columns, each carrying the
-/// heaviest day it covers.
-List<({double x, double value})> _bucket(
-  List<double> values,
-  double width,
-  double minStep,
-) {
-  final count = math.max(1, (width / minStep).floor());
-  final peaks = List<double>.filled(count, 0);
-  for (var i = 0; i < values.length; i++) {
-    final slot = (i * count ~/ values.length).clamp(0, count - 1);
-    if (values[i] > peaks[slot]) peaks[slot] = values[i];
-  }
-  final step = width / count;
-  return [
-    for (var i = 0; i < count; i++) (x: step * (i + 0.5), value: peaks[i]),
-  ];
-}
-
-/// Round the axis ceiling up to a number a person would have picked.
-double _niceCeiling(double value) {
-  if (!value.isFinite || value <= 0) return 1;
-  final magnitude =
-      math.pow(10, (math.log(value) / math.ln10).floor()).toDouble();
-  for (final multiple in const [1.0, 2.0, 2.5, 5.0]) {
-    if (value <= multiple * magnitude) return multiple * magnitude;
-  }
-  return 10 * magnitude;
-}
-
-String _trim(double value) =>
-    value == value.roundToDouble() ? value.toStringAsFixed(0) : '$value';

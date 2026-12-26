@@ -118,10 +118,10 @@ class SprigDose {
   int get hashCode => Object.hash(time, grams, color);
 }
 
-/// "Mon 16 Nov, 3 doses, 49.4 g" or "Mon 16 Nov, rest day".
+/// "Mon 16 Nov, 3 doses, 49.4 g" or "Mon 16 Nov, nothing logged".
 String daySprigLabel(DateTime day, List<SprigDose> doses) {
   final date = DateFormat('EEE d MMM').format(day);
-  if (doses.isEmpty) return '$date, rest day';
+  if (doses.isEmpty) return '$date, nothing logged';
   var total = 0.0;
   for (final dose in doses) {
     total += dose.grams;

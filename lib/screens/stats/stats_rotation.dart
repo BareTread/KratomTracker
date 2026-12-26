@@ -6,9 +6,8 @@ import '../../theme/app_theme.dart';
 import '../../widgets/strain_mark.dart';
 import 'stats_common.dart';
 
-/// Thirty strains in a list is a list, not an answer. Eight rows plus a
-/// folded tail shows what he actually leans on, and the caption says out loud
-/// when one of them has stopped being part of a rotation.
+/// Eight rows and a folded tail: which strains the range really ran on, by
+/// weight and by how many days each one came up.
 class RotationSection extends StatelessWidget {
   const RotationSection({
     super.key,
@@ -25,13 +24,6 @@ class RotationSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          rotationCaption(rotation, strainsById),
-          style: quietStyle(context).copyWith(
-            color: rotation.concentrated ? c.caution : c.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 10),
         // Names the trailing column once instead of stamping "days" on every
         // row — the 17d figures sit directly under it.
         Row(
@@ -39,7 +31,7 @@ class RotationSection extends StatelessWidget {
             const Spacer(),
             for (final (label, width) in const [('share', 40.0), ('days', 42.0)])
               SizedBox(
-                width: width,
+                width: columnWidth(context, width),
                 child: Text(
                   label,
                   textAlign: TextAlign.right,
@@ -61,23 +53,6 @@ class RotationSection extends StatelessWidget {
       ],
     );
   }
-}
-
-String rotationCaption(
-  RotationSummary rotation,
-  Map<String, Strain> strainsById,
-) {
-  if (rotation.rows.isEmpty) return 'No strain usage in this range yet.';
-  final top = rotation.rows.first;
-  final name = strainsById[top.strainId]?.code ?? 'One strain';
-  final share = (top.share * 100).round();
-  if (rotation.concentrated) {
-    return '$name is $share% of everything here — that is leaning, '
-        'not rotating.';
-  }
-  final strains = rotation.strainCount == 1 ? 'strain' : 'strains';
-  return '${rotation.strainCount} $strains, '
-      'the heaviest at $share% — a real rotation.';
 }
 
 class _RotationRow extends StatelessWidget {
@@ -110,7 +85,7 @@ class _RotationRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 78,
+            width: columnWidth(context, 78),
             child: Row(
               children: [
                 // Shape carries identity where colour cannot: two red
@@ -155,7 +130,7 @@ class _RotationRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 40,
+            width: columnWidth(context, 40),
             child: Text(
               '${(share.share * 100).round()}%',
               textAlign: TextAlign.right,
@@ -168,10 +143,8 @@ class _RotationRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 42,
+            width: columnWidth(context, 42),
             child: Text(
-              // Days used, not doses: a strain on 24 of 30 days is not being
-              // rested whatever the gram total says.
               '${share.daysUsed}d',
               textAlign: TextAlign.right,
               style: TextStyle(

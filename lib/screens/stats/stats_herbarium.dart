@@ -10,11 +10,12 @@ import '../../widgets/dose_amount_control.dart' show formatDoseAmount;
 import '../../widgets/dose_history_row.dart';
 import '../../widgets/sheet_header.dart';
 import 'stats_bundle.dart';
+import 'stats_common.dart';
 
 /// The range as a page of pressed sprigs, one per closed day, seven to a row
 /// (Monday first, like the Home week strip). Every leaf is a dose at its time
 /// of day; leaf length is grams on one scale for the whole page, so a heavy
-/// day is visibly heavier and a rest day is a bare stem with a bud.
+/// day is visibly heavier and a day with nothing logged is a bare stem.
 class StatsHerbarium extends StatelessWidget {
   const StatsHerbarium({super.key, required this.bundle});
 
@@ -26,15 +27,12 @@ class StatsHerbarium extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final days = bundle.days;
-    if (days.isEmpty) return const SizedBox.shrink();
+    final days = [for (final day in bundle.days) day.day];
 
-    // The page above rebuilds this with a new bundle when a dose changes.
-    final provider = context.read<KratomProvider>();
     final byDay = {
-      for (final day in days)
-        day: [
-          for (final dose in provider.getDosagesForDate(day))
+      for (final day in bundle.days)
+        day.day: [
+          for (final dose in day.doses)
             SprigDose.fromDosage(
               dose,
               Color(
@@ -50,10 +48,10 @@ class StatsHerbarium extends StatelessWidget {
     // The exception worth naming: the heaviest day gets its total under it.
     DateTime? heaviest;
     var heaviestGrams = 0.0;
-    for (var i = 0; i < days.length; i++) {
-      if (bundle.dailyGrams[i] > heaviestGrams) {
-        heaviestGrams = bundle.dailyGrams[i];
-        heaviest = days[i];
+    for (final day in bundle.days) {
+      if (day.grams > heaviestGrams) {
+        heaviestGrams = day.grams;
+        heaviest = day.day;
       }
     }
 
@@ -75,24 +73,6 @@ class StatsHerbarium extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Divider(),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${DateFormat('d MMM').format(first)} – ${DateFormat('d MMM').format(days.last)}',
-              style: AppType.display(size: 22, color: c.textPrimary),
-            ),
-            Text(
-              'Tap a day for details',
-              style: TextStyle(fontSize: 13, color: c.textSecondary),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
         ExcludeSemantics(
           child: Row(
             children: [
@@ -135,14 +115,11 @@ class StatsHerbarium extends StatelessWidget {
           ),
         const SizedBox(height: 10),
         Text(
-          'Each leaf marks a dose, morning at the top. '
-          'The longest leaf is ${_grams(scale)} g.',
-          style: TextStyle(
-            fontFamily: AppType.sans,
-            fontSize: 12,
-            height: 1.35,
-            color: c.textTertiary,
-          ),
+          scale == 0
+              ? 'Nothing logged in these days. Tap a day to open it.'
+              : 'Each leaf is a dose, morning at the top. '
+                  'The longest is ${_grams(scale)} g. Tap a day to open it.',
+          style: captionStyle(context),
         ),
       ],
     );
@@ -162,7 +139,7 @@ class _SprigCell extends StatelessWidget {
   final List<SprigDose> doses;
   final double scale;
 
-  /// Today is still growing: an empty today is not a rest day (no bud), and
+  /// Today is still growing: an empty today is not an empty day (no bud), and
   /// its date takes the accent the Home week strip uses for today.
   final bool isToday;
   final double? heaviestGrams;

@@ -126,14 +126,7 @@ class HomeDosageList extends StatelessWidget {
           ),
         );
       }
-      items.add(
-        _VineItem.now(
-          nodeIndex: sorted.length,
-          lastColor: last == null
-              ? null
-              : _strainColor(context, strainsById[last.strainId]),
-        ),
-      );
+      items.add(_VineItem.now(nodeIndex: sorted.length));
     }
 
     return LayoutBuilder(
@@ -214,7 +207,6 @@ class HomeDosageList extends StatelessWidget {
                   gapStrip: gapStrip,
                   reveal: reveal,
                   beat: beat,
-                  lastColor: item.lastColor,
                 ),
             };
           },
@@ -244,7 +236,6 @@ class _VineItem {
     this.toIndex = 0,
     this.toNow = false,
     this.liveFrom,
-    this.lastColor,
   });
 
   factory _VineItem.dose(Dosage d, {required int nodeIndex}) =>
@@ -266,8 +257,8 @@ class _VineItem {
         liveFrom: liveFrom,
       );
 
-  factory _VineItem.now({required int nodeIndex, Color? lastColor}) =>
-      _VineItem._(kind: _Kind.now, nodeIndex: nodeIndex, lastColor: lastColor);
+  factory _VineItem.now({required int nodeIndex}) =>
+      _VineItem._(kind: _Kind.now, nodeIndex: nodeIndex);
 
   final _Kind kind;
   final Dosage? dosage;
@@ -279,7 +270,6 @@ class _VineItem {
   final int fromIndex;
   final int toIndex;
   final bool toNow;
-  final Color? lastColor;
 }
 
 // ── Entrance ──────────────────────────────────────────────────────────────
@@ -914,7 +904,6 @@ class _NowRow extends StatelessWidget {
     required this.gapStrip,
     required this.reveal,
     required this.beat,
-    required this.lastColor,
   });
 
   final int nodeIndex;
@@ -924,14 +913,12 @@ class _NowRow extends StatelessWidget {
   final double gapStrip;
   final Animation<double>? reveal;
   final _Beat beat;
-  final Color? lastColor;
 
   @override
   Widget build(BuildContext context) {
     final xOff = VineGeometry.offsetFor(nodeIndex);
     final tipColor = context.c.accent;
-    final empty = lastColor == null;
-    final fromColor = lastColor ?? tipColor;
+    final empty = nodeIndex == 0;
 
     final dashLead = empty
         ? 0.0
@@ -944,10 +931,8 @@ class _NowRow extends StatelessWidget {
         CustomPaint(
           painter: VineNowStemPainter(
             xOffset: xOff,
-            fromColor: fromColor,
             tipColor: tipColor,
             hasPrior: !empty,
-            live: true,
             dashOffset: dashOffset,
             sproutPhase: sprout,
           ),

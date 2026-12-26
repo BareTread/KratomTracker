@@ -5,10 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kratom_tracker_plus/domain/date_utils.dart';
 import 'package:kratom_tracker_plus/providers/kratom_provider.dart';
 import 'package:kratom_tracker_plus/providers/theme_provider.dart';
-import 'package:kratom_tracker_plus/domain/analytics_service.dart';
-import 'package:kratom_tracker_plus/screens/stats/stats_headline.dart';
-import 'package:kratom_tracker_plus/screens/stats/stats_rest.dart';
+import 'package:kratom_tracker_plus/screens/report_screen.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_change.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_herbarium.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_ordinary.dart';
 import 'package:kratom_tracker_plus/screens/stats/stats_rotation.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_trajectory.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_when.dart';
 import 'package:kratom_tracker_plus/screens/stats_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -92,8 +95,11 @@ void main() {
 
   testWidgets('a sprig opens its own day with exact amounts and notes',
       (tester) async {
-    final doses = _days(from: 2, to: 2, perDay: (_) => 1, size: 2.25);
-    doses.single['notes'] = 'journal note';
+    final doses = [
+      ..._days(from: 2, to: 2, perDay: (_) => 1, size: 2.25),
+      ..._days(from: 5, to: 5, perDay: (_) => 1),
+    ];
+    doses.first['notes'] = 'journal note';
     await tester.pumpWidget(_harness(await _provider(doses)));
     await tester.pumpAndSettle();
     Future<void> open(int daysAgo) async {
@@ -126,151 +132,264 @@ void main() {
     // report only promises a page that has nothing to show.
     expect(find.text('Dosage history'), findsNothing);
     expect(
-      find.textContaining('After a few days of doses'),
+      find.textContaining('After two weeks of doses'),
       findsOneWidget,
     );
     // No section survives an empty install — there is nothing to say.
-    expect(find.text('WHEN'), findsNothing);
-    expect(find.text('ROTATION'), findsNothing);
-    expect(find.text('REST'), findsNothing);
+    expect(find.byType(LevelVine), findsNothing);
+    expect(find.byType(RotationSection), findsNothing);
+    expect(find.text('30d'), findsNothing);
     expect(find.textContaining('NaN'), findsNothing);
   });
 
-  testWidgets('a handful of doses refuses to call a trend', (tester) async {
-    final provider = await _provider(
-      _days(from: 2, to: 4, perDay: (_) => 1),
+  testWidgets('a young log is not told what is usual', (tester) async {
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 1, to: 9, perDay: (_) => 3))),
     );
-    await tester.pumpWidget(_harness(provider));
     await tester.pumpAndSettle();
 
-    expect(find.text('Not enough history yet'), findsOneWidget);
+    expect(find.text('Nine days in'), findsOneWidget);
+    expect(find.byType(LevelVine), findsNothing);
+    expect(find.byType(OrdinarySection), findsNothing);
+    expect(find.textContaining('earlier days'), findsNothing);
+    // Every range would show the same nine days.
+    expect(find.text('90d'), findsNothing);
     expect(find.textContaining('NaN'), findsNothing);
   });
 
-  testWidgets('a flat month reads as steady and decomposes into F and A',
+  testWidgets('a level log says its level and that nothing changed',
       (tester) async {
-    final provider = await _provider(
-      _days(from: 1, to: 40, perDay: (_) => 4),
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 1, to: 60, perDay: (_) => 4))),
     );
-    await tester.pumpWidget(_harness(provider));
     await tester.pumpAndSettle();
 
-    expect(find.text('Holding steady around 10g/day'), findsOneWidget);
-    // G = F × A, laid out as the equation it is. Scoped to the equation:
-    // the Totals section further down restates several of these figures, so
-    // a bare find.text would match twice and say nothing about the headline.
-    Finder inEquation(String text) => find.descendant(
-          of: find.byType(IntakeEquation),
-          matching: find.text(text),
-        );
-    expect(inEquation('10'), findsOneWidget);
-    expect(inEquation('4'), findsOneWidget);
-    expect(inEquation('2.5'), findsOneWidget);
-    expect(find.text('grams a day'), findsOneWidget);
-    expect(find.text('doses a day'), findsOneWidget);
-    expect(find.text('grams a dose'), findsOneWidget);
-
-    // Nothing moved, so no factor wears a trend word — the headline's
-    // "Holding steady" already says it.
-    expect(find.text('flat'), findsNothing);
-    expect(find.text('WHEN'), findsOneWidget);
-    expect(find.text('ROTATION'), findsOneWidget);
-    expect(find.text('REST'), findsOneWidget);
-  });
-
-  testWidgets('a rise says which factor carried it', (tester) async {
-    // Same 2.5g dose throughout; only the count climbs.
-    final provider = await _provider(
-      _days(from: 1, to: 29, perDay: (daysAgo) => 3 + (29 - daysAgo) ~/ 10),
-    );
-    await tester.pumpWidget(_harness(provider));
-    await tester.pumpAndSettle();
-
-    expect(find.text('More doses, not bigger ones.'), findsOneWidget);
+    expect(find.text('Four doses a day'), findsOneWidget);
     expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            (widget.data ?? '').startsWith('Up ') &&
-            widget.data!.contains('over the last 30 days'),
-      ),
+      find.textContaining('Lately 10 g a day, 2.5 g at a time.'),
       findsOneWidget,
     );
+    expect(find.textContaining('No lasting change in doses a day since'), findsOneWidget);
+    expect(find.byType(LevelVine), findsOneWidget);
+    expect(find.byType(ChangeSection), findsNothing);
+    expect(find.text('Four doses on 28 of the last 28 days'), findsOneWidget);
   });
 
-  testWidgets('the range picker changes what the headline is about',
-      (tester) async {
-    // Three months walking up from 5g a day to 10g. The last month is flat,
-    // so 30d has nothing to report and All has a climb.
-    final provider = await _provider(
-      _days(
-        from: 1,
-        to: 89,
-        perDay: (daysAgo) => daysAgo <= 29 ? 4 : (daysAgo <= 59 ? 3 : 2),
+  testWidgets('a rise and a fall are told the same way', (tester) async {
+    for (final (before, now, title) in [
+      (3, 4, 'Four doses a day,\nsince '),
+      (4, 3, 'Three doses a day,\nsince '),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _harness(
+          await _provider(
+            _days(
+              from: 1,
+              to: 120,
+              perDay: (ago) => ago > 60 ? before : now,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(title), findsOneWidget);
+      // The fourth dose is the 5 pm one.
+      expect(
+        find.text('The difference is mostly in the afternoon'),
+        findsOneWidget,
+      );
+      expect(find.byType(ChangeSection), findsOneWidget);
+    }
+  });
+
+  testWidgets('a change half a year old is no longer news', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        await _provider(
+          _days(from: 1, to: 300, perDay: (ago) => ago > 200 ? 2 : 4),
+        ),
       ),
     );
-    await tester.pumpWidget(_harness(provider));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Four doses a day,\nsince'), findsOneWidget);
+    expect(find.byType(ChangeSection), findsNothing);
+  });
 
-    expect(find.text('Holding steady around 10g/day'), findsOneWidget);
+  testWidgets('a silent log is reported as silent, never as progress',
+      (tester) async {
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 8, to: 60, perDay: (_) => 4))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing logged since'), findsOneWidget);
+    expect(find.text('Four doses a day before that.'), findsOneWidget);
+    // Nothing to hold today against, and the 28 days are not the last ones.
+    expect(find.byType(TodaySection), findsOneWidget);
+    expect(find.textContaining('Nothing yet at'), findsNothing);
+    expect(find.text('Four doses on 28 of 28 days'), findsOneWidget);
+  });
+
+  testWidgets('the range moves the record and leaves the readings alone',
+      (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        await _provider(
+          _days(from: 1, to: 120, perDay: (ago) => ago > 60 ? 3 : 4),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('29 of 30'), findsOneWidget);
+    expect(find.byType(DosePlate), findsNothing);
 
     await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
-
-    expect(find.text('Holding steady around 10g/day'), findsNothing);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            (widget.data ?? '').startsWith('Up ') &&
-            widget.data!.contains('across your whole history'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('120 of 121'), findsOneWidget);
+    expect(find.byType(DosePlate), findsOneWidget);
+    expect(find.textContaining('Four doses a day,\nsince'), findsOneWidget);
+    expect(find.text('Four doses on 28 of the last 28 days'), findsOneWidget);
   });
 
-  testWidgets('rest days and streaks are kept, in one line', (tester) async {
-    // 29 closed days: two of them rested, the last three consecutive.
-    final provider = await _provider(
-      _days(
-        from: 1,
-        to: 29,
-        perDay: (daysAgo) => (daysAgo == 4 || daysAgo == 5) ? 0 : 4,
+  testWidgets('the totals add up to the range, both ends included',
+      (tester) async {
+    final today = startOfDay(DateTime.now());
+    Map<String, dynamic> dose(String id, DateTime at, double amount) => {
+          'id': id,
+          'strainId': 'strain-1',
+          'amount': amount,
+          'timestamp': at.toIso8601String(),
+        };
+    await tester.pumpWidget(
+      _harness(
+        await _provider([
+          dose('before', addDays(today, -30).copyWith(hour: 23), 100),
+          // The first minute of the range, stored the way old backups do.
+          dose('first', addDays(today, -29).toUtc(), 2.5),
+          dose('a', addDays(today, -10).copyWith(hour: 9), 3.5),
+          dose('b', addDays(today, -10).copyWith(hour: 23, minute: 59), 4),
+          dose('today', today, 1.5),
+        ]),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.text('11.5 g'), findsOneWidget);
+    expect(find.text('4 doses'), findsOneWidget);
+    expect(find.text('3 of 30'), findsOneWidget);
+  });
+
+  testWidgets('a log that shrinks goes back to the thirty-day view',
+      (tester) async {
+    final provider =
+        await _provider(_days(from: 1, to: 60, perDay: (_) => 3));
     await tester.pumpWidget(_harness(provider));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DosePlate), findsOneWidget);
 
+    for (final dose in provider.dosages.toList()) {
+      if (daysBetween(dose.timestamp, DateTime.now()) > 9) {
+        await provider.deleteDosage(dose.id);
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('All'), findsNothing);
+    expect(find.byType(DosePlate), findsNothing);
+    expect(find.byType(StatsHerbarium), findsOneWidget);
+  });
+
+  testWidgets('thirty empty days have no longest dose', (tester) async {
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 40, to: 80, perDay: (_) => 3))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The longest is'), findsNothing);
+    expect(find.textContaining('Nothing logged in these days.'), findsOneWidget);
+  });
+
+  testWidgets('doses dated ahead can still be reached and corrected',
+      (tester) async {
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: -1, to: -1, perDay: (_) => 1))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('stats-history')), findsOneWidget);
+  });
+
+  testWidgets('touching the vine reads out one week', (tester) async {
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 1, to: 700, perDay: (_) => 4))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Doses a day, one line per week'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(find.byType(LevelVine)));
+    await tester.pumpAndSettle();
     expect(
-      find.text('2 rest days in 29 · on a 3-day run · longest rest 2 days'),
+      find.textContaining('4 doses a day, 10 g a day'),
       findsOneWidget,
     );
   });
 
-  test('a run takes the article it is read with', () {
-    String line(int run) => restLine(
-          DoseStats(
-            totalDoses: run,
-            totalGrams: 1,
-            avgPerDay: 1,
-            avgDoseSize: 1,
-            avgGapBetweenDoses: null,
-            peakHour: null,
-            activeDays: run,
-            restDays: 1,
-            currentStreakDays: run,
-            longestRestStreak: 0,
-          ),
-        );
-    for (final run in [8, 11, 18, 80, 88]) {
-      expect(line(run), contains('on an $run-day run'));
-    }
-    for (final run in [1, 3, 10, 12, 28, 110]) {
-      expect(line(run), contains('on a $run-day run'));
-    }
+  testWidgets('a week cut by a break says which days its average left out',
+      (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        await _provider(
+          // The newest week: one day of four doses, then six empty ones.
+          _days(from: 7, to: 700, perDay: (_) => 4),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final vine = tester.getRect(find.byType(LevelVine));
+    await tester.tapAt(Offset(vine.right - 2, vine.center.dy));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('10 g a day, leaving out 6 empty days'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('one strain carrying the month is called out', (tester) async {
+  testWidgets('rings that skip a break say so', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        await _provider([
+          ..._days(from: 1, to: 28, perDay: (_) => 4),
+          ..._days(from: 36, to: 80, perDay: (_) => 4),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Four doses on 28 of the last 28 days'), findsOneWidget);
+    expect(find.textContaining('28 days before those, breaks left out.'), findsOneWidget);
+  });
+
+  testWidgets('the oldest line owns up to being longer than a week',
+      (tester) async {
+    // 367 days: 52 weeks counted back from yesterday, and three days over.
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 1, to: 367, perDay: (_) => 4))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Doses a day, one line per week'), findsOneWidget);
+    final vine = tester.getRect(find.byType(LevelVine));
+    await tester.tapAt(Offset(vine.left + 4, vine.center.dy));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('10 days from'), findsOneWidget);
+  });
+
+  testWidgets('the history link opens the history', (tester) async {
+    await tester.pumpWidget(
+      _harness(await _provider(_days(from: 1, to: 20, perDay: (_) => 2))),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('stats-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReportScreen), findsOneWidget);
+  });
+
+  testWidgets('one strain carrying the month is named', (tester) async {
     final provider = await _provider([
       ..._days(from: 1, to: 29, perDay: (_) => 4),
       ..._days(from: 1, to: 29, perDay: (_) => 1, strainId: 'strain-2'),
@@ -280,11 +399,7 @@ void main() {
 
     expect(find.text('MD'), findsOneWidget);
     expect(find.text('BALI'), findsOneWidget);
-    expect(
-      find.text('MD is 80% of everything here — that is leaning, '
-          'not rotating.'),
-      findsOneWidget,
-    );
+    expect(find.text('Two strains, mostly MD'), findsOneWidget);
   });
 
   testWidgets('every range option owns a 48dp tap target', (tester) async {

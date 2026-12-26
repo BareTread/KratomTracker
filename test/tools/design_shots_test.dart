@@ -289,8 +289,16 @@ void main() {
       await tester.tap(find.text('Stats'));
       await snap('stats');
       final recent = DateTime.now().subtract(const Duration(days: 1));
+      final sprig = find.byKey(
+        ValueKey('stats-sprig-${recent.year}-${recent.month}-${recent.day}'),
+      );
+      await tester.scrollUntilVisible(
+        sprig,
+        300,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
       await _tapAny(tester, [
-        find.byKey(ValueKey('stats-sprig-${recent.year}-${recent.month}-${recent.day}')),
+        sprig,
       ]);
       await snap('stats_day');
       await _popTop(tester);

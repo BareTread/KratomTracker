@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kratom_tracker_plus/domain/analytics_service.dart';
 import 'package:kratom_tracker_plus/domain/date_utils.dart';
+import 'package:kratom_tracker_plus/domain/habit_service.dart';
 import 'package:kratom_tracker_plus/models/dosage.dart';
-import 'package:flutter/material.dart';
 
 Dosage _dose(DateTime at, double amount) => Dosage(
   id: at.toIso8601String(),
@@ -74,45 +73,34 @@ void main() {
     });
   });
 
-  group('dailyTotals', () {
-    // The crash this guards: inRangeInclusive used 24-hour arithmetic while
-    // the day map was seeded with calendar days, so on a DST transition a
-    // dose could pass the range check with no matching key and blow up on
-    // a null assertion. Totals must be conserved and nothing may throw.
-    test('every in-range dose lands in a seeded day, across a DST window', () {
-      final start = DateTime(2026, 3, 27);
-      final end = DateTime(2026, 4, 1);
-      final doses = <Dosage>[];
-      for (var d = 0; d < 6; d++) {
-        for (final hour in [0, 1, 2, 12, 22, 23]) {
-          doses.add(_dose(addDays(start, d).add(Duration(hours: hour)), 1));
-        }
-      }
-
-      final totals = dailyTotals(doses, DateTimeRange(start: start, end: end));
-
-      final inRange = doses
-          .where((x) => inRangeInclusive(x.timestamp, start, end))
-          .length;
-      final summed = totals.values.fold(0.0, (a, b) => a + b);
-      expect(summed, inRange.toDouble());
-      expect(totals.keys.every((k) => k.hour == 0), isTrue);
-    });
-
-    test('October fall-back window conserves totals', () {
-      final start = DateTime(2026, 10, 23);
-      final end = DateTime(2026, 10, 27);
+  // The crash this guards: ranges were measured in 24-hour steps while days
+  // were calendar days, so over a clock change a dose could pass the range
+  // check with no day to land in. No dose may be lost, and nothing may throw.
+  group('every dose lands in its day across a clock change', () {
+    void check(DateTime start, int days) {
       final doses = [
-        for (var d = 0; d < 5; d++)
-          for (final hour in [0, 1, 23])
-            _dose(addDays(start, d).add(Duration(hours: hour)), 2),
+        for (var d = 0; d < days; d++)
+          for (final hour in [0, 1, 2, 12, 22, 23])
+            _dose(addDays(start, d).copyWith(hour: hour), hour + d / 10),
       ];
+      final end = addDays(start, days - 1);
+      final reading = HabitReading.of(doses, now: addDays(end, 1));
 
-      final totals = dailyTotals(doses, DateTimeRange(start: start, end: end));
-      final inRange = doses
-          .where((x) => inRangeInclusive(x.timestamp, start, end))
-          .length;
-      expect(totals.values.fold(0.0, (a, b) => a + b), inRange * 2.0);
-    });
+      expect(
+        [for (final day in reading.days) day.day],
+        [for (var d = 0; d < days; d++) addDays(start, d)],
+      );
+      for (final (d, day) in reading.days.indexed) {
+        expect(day.count, 6);
+        expect(day.grams, closeTo(60 + 6 * d / 10, 1e-9));
+      }
+      expect(
+        doses.where((d) => inRangeInclusive(d.timestamp, start, end)),
+        hasLength(days * 6),
+      );
+    }
+
+    test('in spring', () => check(DateTime(2026, 3, 27), 6));
+    test('in autumn', () => check(DateTime(2026, 10, 23), 5));
   });
 }

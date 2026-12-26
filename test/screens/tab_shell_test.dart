@@ -8,6 +8,7 @@ import 'package:kratom_tracker_plus/main.dart';
 import 'package:kratom_tracker_plus/providers/kratom_provider.dart';
 import 'package:kratom_tracker_plus/providers/theme_provider.dart';
 import 'package:kratom_tracker_plus/screens/home_screen.dart';
+import 'package:kratom_tracker_plus/screens/stats/stats_when.dart';
 import 'package:kratom_tracker_plus/theme/app_theme.dart';
 import 'package:kratom_tracker_plus/widgets/when_visible.dart';
 import 'package:provider/provider.dart';
@@ -17,7 +18,6 @@ void main() {
   testWidgets('tabs keep their place when you come back', (tester) async {
     await _pumpApp(tester);
 
-    final yesterday = addDays(DateTime.now(), -1);
     await tester.tap(find.byTooltip('Previous week'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('home-today-pill')), findsOneWidget);
@@ -27,14 +27,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsNothing);
     expect(find.byKey(const Key('home-fab')), findsNothing);
-    await tester.tap(find.text('90d'));
-    await tester.pumpAndSettle();
-    final sprig = find.byKey(
-      ValueKey(
-        'stats-sprig-${yesterday.year}-${yesterday.month}-${yesterday.day}',
-      ),
+    final ninety = find.text('90d');
+    await tester.scrollUntilVisible(
+      ninety,
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
-    expect(sprig, findsNothing, reason: '90d draws bars, not sprigs');
+    await tester.pumpAndSettle();
+    await tester.tap(ninety);
+    await tester.pumpAndSettle();
+    // 90d draws the plate where 30d draws one sprig a day.
+    expect(find.byType(DosePlate), findsOneWidget);
+    final place = tester.getTopLeft(ninety);
 
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
@@ -43,7 +47,8 @@ void main() {
 
     await tester.tap(find.text('Stats'));
     await tester.pumpAndSettle();
-    expect(sprig, findsNothing, reason: 'still on 90d');
+    expect(find.byType(DosePlate), findsOneWidget, reason: 'still on 90d');
+    expect(tester.getTopLeft(ninety), place, reason: 'still scrolled there');
   });
 
   testWidgets('one haptic per day change and per tab, none for a repeat',
