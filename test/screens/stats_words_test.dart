@@ -81,6 +81,13 @@ void main() {
       expect(words.detail, 'Four doses a day before that.');
     });
 
+    test('silence from another year names the year', () {
+      expect(
+        levelWords(_log((ago) => ago > 371 ? 3 : 0, days: 400)).title,
+        'Nothing logged since 8 June 2025',
+      );
+    });
+
     test('the first days and the first days back', () {
       expect(levelWords(_log((_) => 3, days: 0)).title, 'Day one');
       expect(levelWords(_log((_) => 3, days: 1)).title, 'One day in');

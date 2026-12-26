@@ -83,6 +83,14 @@ final _stories = <String, _Story>{
     empty: (ago) => ago <= 9,
     today: false,
   ),
+  // Three weeks away, ten days back: too few to call a level.
+  'back': (
+    days: 90,
+    level: (ago) => ago > 31 ? 3 : 1,
+    size: _full,
+    empty: (ago) => ago > 10 && ago <= 31,
+    today: true,
+  ),
   'new': (
     days: 9,
     level: (_) => 3,

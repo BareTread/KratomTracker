@@ -151,7 +151,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     final top = rotation.rows.firstOrNull;
     return [
       StatsHeadline(reading: reading),
-      if (reading.days.length >= minBaselineDays) ...[
+      if (reading.chapters.any((chapter) => chapter.settled)) ...[
         const SizedBox(height: 26),
         LevelVine(reading: reading),
       ],

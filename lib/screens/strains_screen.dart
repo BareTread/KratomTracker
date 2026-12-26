@@ -9,7 +9,6 @@ import '../models/strain.dart';
 import '../widgets/sheet_header.dart';
 import '../widgets/strain_details_view.dart';
 import '../widgets/strain_mark.dart';
-import '../widgets/strain_usage_tile.dart';
 import '../widgets/when_visible.dart';
 import '../theme/app_theme.dart';
 
@@ -26,8 +25,8 @@ class StrainsScreen extends StatelessWidget {
       builder: (context) {
         context.select<KratomProvider, int>((p) => p.dataRevision);
         final provider = context.read<KratomProvider>();
-        // Same order as the dose sheet: next-up suggestion first, out of
-        // stock last. Strains the usage list does not know keep list order.
+        // The provider's rotation order, most rested first, with out of stock
+        // last. The dose sheet cuts the same list into shelves of its own.
         final usage = provider.strainUsage;
         final usageByStrain = <String, StrainUsage>{
           for (final u in usage) u.strain.id: u,
@@ -189,7 +188,7 @@ class _Head extends StatelessWidget {
   }
 }
 
-/// One index row: mark, code + name, the dose sheet's recency line, and a
+/// One index row: mark, code + name, a recency line, and a
 /// stock word only when the strain is out. No card, no menu, no chip.
 class _StrainRow extends StatelessWidget {
   final Strain strain;
@@ -218,7 +217,7 @@ class _StrainRow extends StatelessWidget {
 
     final secondLine = usage == null || usage!.lastUsed == null
         ? 'Not used yet'
-        : strainRecencyLine(usage!);
+        : _recencyLine(usage!);
 
     final semantics = StringBuffer(strain.code)
       ..write(showName ? ', ${strain.name}' : '')
@@ -437,4 +436,31 @@ class _AddStrainAction extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rest, then load: "2d ago · 262.7g in 30d", "1mo ago · none in 30d".
+/// The same two facts the order is built from, so it can be read off the rows.
+String _recencyLine(StrainUsage usage) {
+  final when = _whenLabel(usage.daysSinceLastUse);
+  if (usage.grams30d <= 0) return '$when · none in 30d';
+  return '$when · ${_formatGrams(usage.grams30d)}g in 30d';
+}
+
+String _whenLabel(double daysSince) {
+  final days = daysSince.floor();
+  if (days <= 0) return 'today';
+  if (days == 1) return 'yesterday';
+  if (days < 30) return '${days}d ago';
+  final months = (days / 30).floor();
+  if (months < 12) return '${months}mo ago';
+  final years = (days / 365).floor();
+  return years <= 1 ? '1y ago' : '${years}y ago';
+}
+
+String _formatGrams(double grams) {
+  if (grams == grams.roundToDouble()) {
+    return grams.toStringAsFixed(0);
+  }
+  final one = grams.toStringAsFixed(1);
+  return one.endsWith('.0') ? one.substring(0, one.length - 2) : one;
 }

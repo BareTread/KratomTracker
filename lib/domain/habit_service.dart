@@ -75,6 +75,9 @@ class Chapter {
   DateTime get start => days.first.day;
   DateTime get end => days.last.day;
 
+  /// Long enough for its average to be called a level.
+  bool get settled => days.length >= minBaselineDays;
+
   double get dosesPerDay =>
       days.fold<int>(0, (sum, day) => sum + day.count) / days.length;
 
@@ -464,7 +467,7 @@ class HabitReading {
     final chapter = current;
     return chapter != null &&
             _run.isNotEmpty &&
-            chapter.days.length >= minBaselineDays
+            chapter.settled
         ? _last(chapter.days, recentDays)
         : recent;
   }

@@ -5,7 +5,7 @@ with light and dark themes. All data stays on the device — no account, no netw
 analytics.
 
 - **Package**: `org.kratomtracker.plus`
-- **Current release**: 2.22.0+33 (`pubspec.yaml`, mirrored in
+- **Current release**: 2.22.1+34 (`pubspec.yaml`, mirrored in
   `lib/constants/app_version.dart` and enforced by `test/app_version_test.dart`)
 - **Flutter**: 3.44.x stable, Dart SDK `^3.5.4`
 - **Min Android**: API 24 (7.0)
@@ -23,6 +23,14 @@ analytics.
 - **Stats & reports** — your ordinary level and when it last changed, today against
   ordinary days, a 30-day herbarium, the whole log on one plate, per-strain breakdowns,
   CSV and JSON export, and JSON import.
+
+## 2.22.1
+
+- When logging resumes after a long break, the vine draws the first two weeks back as a
+  dotted guess without a figure. The figure of a level that ended stays over its own days.
+- "Nothing logged since" adds the year when that is most of a year ago.
+- Strains says "none in 30d" where it said "none this month".
+- Unused code and an unused icon font are gone.
 
 ## 2.22.0
 
@@ -180,8 +188,9 @@ on simulated logs and one real one; loosen them only with new evidence.
   yet is never "behind".
 - An empty day is "nothing logged". Three in a row are a break: out of every average, and
   no change is dated inside one unless the days around it say so.
-- A level needs three weeks and a step of 0.4 doses a day. Its date is "late July",
-  never a day.
+- A level needs two weeks of days, counted afresh after a long break. A change within a
+  run needs three weeks and a step of 0.4 doses a day. Its date is "late July", never a
+  day.
 - Tried and cut because the evidence did not hold: heavier-day analysis, overnight-gap
   changes, weekday patterns, drift percentages.
 

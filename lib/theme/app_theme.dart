@@ -158,22 +158,6 @@ Color _readableStrainColor(Color strain, Brightness brightness) {
   return hsl.withLightness(high).toColor();
 }
 
-/// A soft chip in a strain's colour: low-alpha fill, colour carried by the
-/// text. Reads as identity rather than as an alert, which a saturated red
-/// fill does not.
-({Color background, Color foreground}) strainChipColors(
-  Color strainColor,
-  Brightness brightness,
-) {
-  final foreground = legibleStrainColor(strainColor, brightness);
-  return (
-    background: foreground.withValues(
-      alpha: brightness == Brightness.dark ? 0.16 : 0.14,
-    ),
-    foreground: foreground,
-  );
-}
-
 /// Two voices. Hanken Grotesk carries everything that is read or tapped;
 /// Instrument Serif is reserved for the figures and titles a person looks at
 /// first (a dose amount, a headline number, a screen name). Keeping the serif

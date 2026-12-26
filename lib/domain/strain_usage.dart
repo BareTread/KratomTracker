@@ -11,17 +11,7 @@ class StrainUsage {
   final double daysSinceLastUse;
   final int doses30d;
   final double grams30d;
-
-  /// This strain's share of all grams logged in the last 30 days, expressed as
-  /// a multiple of an even split. 1.0 means it carried exactly its fair share
-  /// of the rotation, 3.0 means three times that.
-  final double concentration;
-
-  /// [grams30d] as a fraction of the busiest strain's, for the row's load bar.
-  final double relativeLoad;
   final double avgDoseSize;
-  final double rotationScore;
-  final int rank;
 
   const StrainUsage({
     required this.strain,
@@ -29,11 +19,7 @@ class StrainUsage {
     required this.daysSinceLastUse,
     required this.doses30d,
     required this.grams30d,
-    required this.concentration,
-    required this.relativeLoad,
     required this.avgDoseSize,
-    required this.rotationScore,
-    required this.rank,
   });
 }
 
@@ -53,7 +39,7 @@ List<StrainUsage> computeStrainUsage(
 }) {
   final effectiveNow = now ?? DateTime.now();
   final range30d = lastNDays(30, now: effectiveNow);
-  final raw = <_RawUsage>[];
+  final usage = <StrainUsage>[];
 
   for (final strain in strains) {
     final strainDoses = dosages
@@ -73,30 +59,26 @@ List<StrainUsage> computeStrainUsage(
         )
         .toList(growable: false);
 
-    raw.add(
-      _RawUsage(
+    final grams30d = _sum(last30d);
+    usage.add(
+      StrainUsage(
         strain: strain,
         lastUsed: lastUsed,
         // Calendar days, so an evening dose still reads as "yesterday" the
         // next morning instead of collapsing to "today". A future/corrupt
         // timestamp is treated as today rather than a negative rest.
-        daysSinceUse: lastUsed == null
+        daysSinceLastUse: lastUsed == null
             ? 365.0
             : _nonNegativeDays(lastUsed, effectiveNow),
         doses30d: last30d.length,
-        grams30d: _sum(last30d),
+        grams30d: grams30d,
+        avgDoseSize: last30d.isEmpty ? 0 : grams30d / last30d.length,
       ),
     );
   }
 
-  final totalGrams30d = raw.fold<double>(0, (sum, r) => sum + r.grams30d);
-  final maxGrams30d =
-      raw.fold<double>(0, (best, r) => r.grams30d > best ? r.grams30d : best);
-  final evenShare = raw.isEmpty ? 0.0 : totalGrams30d / raw.length;
-
-  final provisional = [
-    for (final r in raw) _score(r, evenShare: evenShare, maxGrams: maxGrams30d),
-  ]..sort((a, b) {
+  return usage
+    ..sort((a, b) {
       final aNever = a.lastUsed == null;
       final bNever = b.lastUsed == null;
       if (aNever != bNever) return aNever ? -1 : 1;
@@ -112,65 +94,7 @@ List<StrainUsage> computeStrainUsage(
 
       return a.strain.id.compareTo(b.strain.id);
     });
-
-  return [
-    for (var i = 0; i < provisional.length; i++) _withRank(provisional[i], i),
-  ];
 }
-
-class _RawUsage {
-  final Strain strain;
-  final DateTime? lastUsed;
-  final double daysSinceUse;
-  final int doses30d;
-  final double grams30d;
-
-  const _RawUsage({
-    required this.strain,
-    required this.lastUsed,
-    required this.daysSinceUse,
-    required this.doses30d,
-    required this.grams30d,
-  });
-}
-
-StrainUsage _score(
-  _RawUsage r, {
-  required double evenShare,
-  required double maxGrams,
-}) {
-  final concentration = evenShare <= 0 ? 0.0 : r.grams30d / evenShare;
-
-  // Recency only. Volume is applied in the sort, never mixed into this score,
-  // so a heavier 5-day rest cannot lose to a lighter 2-day rest.
-  final rotationScore = r.daysSinceUse;
-
-  return StrainUsage(
-    strain: r.strain,
-    lastUsed: r.lastUsed,
-    daysSinceLastUse: r.daysSinceUse,
-    doses30d: r.doses30d,
-    grams30d: r.grams30d,
-    concentration: concentration,
-    relativeLoad: maxGrams <= 0 ? 0 : r.grams30d / maxGrams,
-    avgDoseSize: r.doses30d == 0 ? 0 : r.grams30d / r.doses30d,
-    rotationScore: rotationScore,
-    rank: 0,
-  );
-}
-
-StrainUsage _withRank(StrainUsage u, int rank) => StrainUsage(
-      strain: u.strain,
-      lastUsed: u.lastUsed,
-      daysSinceLastUse: u.daysSinceLastUse,
-      doses30d: u.doses30d,
-      grams30d: u.grams30d,
-      concentration: u.concentration,
-      relativeLoad: u.relativeLoad,
-      avgDoseSize: u.avgDoseSize,
-      rotationScore: u.rotationScore,
-      rank: rank,
-    );
 
 double _sum(Iterable<Dosage> dosages) =>
     dosages.fold(0, (total, dosage) => total + dosage.amount);

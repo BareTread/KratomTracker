@@ -15,7 +15,8 @@ import 'stats_words.dart';
 /// runs flat for as long as nothing lasting changed and climbs or drops where
 /// something did, with a leaf at the turn. The grass under it is the evidence:
 /// one blade a week, as tall as that week really was. Where nothing was
-/// logged there is no grass, and the stem is only a dotted guess.
+/// logged there is no grass, and the stem is only a dotted guess. So is a
+/// stretch too short to have a level.
 class LevelVine extends StatefulWidget {
   const LevelVine({super.key, required this.reading});
 
@@ -140,7 +141,7 @@ String _bladeWords(VineBlade blade, HabitReading reading) {
 String _spoken(HabitReading reading) {
   final month = DateFormat('MMMM yyyy');
   return 'Doses a day over time. ${[
-    for (final chapter in reading.chapters)
+    for (final chapter in reading.chapters.where((c) => c.settled))
       '${month.format(chapter.start)} to ${month.format(chapter.end)}: '
           'about ${formatAmount(chapter.dosesPerDay)}',
   ].join('. ')}';
@@ -249,6 +250,10 @@ class _VinePainter extends CustomPainter {
     for (final blade in blades) {
       peak = math.max(peak, blade.dosesPerDay ?? 0);
     }
+    // A few days back can stand above the wide blade they share.
+    for (final chapter in reading.chapters) {
+      peak = math.max(peak, chapter.dosesPerDay);
+    }
     // The figures over the stem need a line of their own above the grass.
     final top = scaler.scale(26);
     double y(double level) => base - level / peak * (base - top);
@@ -298,6 +303,7 @@ class _VinePainter extends CustomPainter {
     Offset? pen;
     for (var i = 0; i < chapters.length; i++) {
       final chapter = chapters[i];
+      final stem = chapter.settled ? solid : guessed;
       final level = y(chapter.dosesPerDay);
       final from = index(chapter.start);
       final to = index(chapter.end) + 1;
@@ -328,7 +334,7 @@ class _VinePainter extends CustomPainter {
         final b = index(gap.last) + 1;
         if (a < from || b > to) continue;
         if (x(b) - x(a) < 3) continue;
-        solid
+        stem
           ..moveTo(at, level)
           ..lineTo(math.max(at, x(a)), level);
         guessed
@@ -336,7 +342,7 @@ class _VinePainter extends CustomPainter {
           ..lineTo(x(b), level);
         at = x(b);
       }
-      solid
+      stem
         ..moveTo(at, level)
         ..lineTo(math.max(at, end), level);
       pen = Offset(x(to), level);
@@ -345,7 +351,9 @@ class _VinePainter extends CustomPainter {
     final tip = Offset(size.width - 6, pen?.dy ?? base);
     if (pen != null) {
       // Empty since: a guess, whether or not logging resumed today.
-      final toTip = x(days.length) - pen.dx > 0.5 ? guessed : solid;
+      final toTip = x(days.length) - pen.dx > 0.5 || !chapters.last.settled
+          ? guessed
+          : solid;
       toTip
         ..moveTo(pen.dx, pen.dy)
         ..lineTo(tip.dx, tip.dy);
@@ -373,7 +381,7 @@ class _VinePainter extends CustomPainter {
       final chapter = chapters[i];
       final last = i == chapters.length - 1;
       final from = x(index(chapter.start));
-      final to = last ? size.width - 14 : x(index(chapter.end) + 1);
+      final to = x(index(chapter.end) + 1);
       final level = y(chapter.dosesPerDay);
       if (i > 0 && !chapter.afterLongBreak) {
         final up = chapter.dosesPerDay > chapters[i - 1].dosesPerDay;
@@ -387,6 +395,7 @@ class _VinePainter extends CustomPainter {
           Paint()..color = colors.textPrimary,
         );
       }
+      if (!chapter.settled) continue;
       // The same level again after a break needs no second figure.
       final known = named;
       if (!last &&

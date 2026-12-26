@@ -51,7 +51,7 @@ String _month(DateTime day, DateTime now) => daysBetween(day, now) > 330
   final silent = reading.silentSince;
   if (silent != null) {
     return (
-      title: 'Nothing logged since ${DateFormat('d MMMM').format(silent)}',
+      title: 'Nothing logged since ${silent.day} ${_month(silent, now)}',
       detail: reading.settled && level != null
           ? '${levelPhrase(level.dosesPerDay)} before that.'
           : null,

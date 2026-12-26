@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 /// The one header every bottom sheet uses: a serif title on the sheet's left
-/// edge, the same treatment as the dose sheet's "Select Strain", with an
+/// edge, the same treatment as the dose sheet's "Log dose", with an
 /// optional leading mark and trailing action (a close or edit button, 48dp).
 ///
 /// Sheets carry no drag handle: the dose sheet has none, and one sheet with a

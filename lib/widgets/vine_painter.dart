@@ -124,8 +124,6 @@ class VineRhythm {
   /// High enough that 1–3 dose days can stretch the vine through a phone
   /// body without looking like a sparse stick figure.
   static const double maxGap = 120;
-  static const double minNow = 64;
-  static const double maxNow = 108;
 
   /// ListView padding — must match [HomeDosageList].
   /// [listBottomPad] is scroll/FAB safety, not the composition target.
@@ -136,8 +134,7 @@ class VineRhythm {
   /// a small air gap before the FAB zone. Scroll padding is separate.
   static const double todayClearance = 20;
 
-  /// PAST composition clearance: last row carries a right-side amount that
-  /// must stay clear of the circular FAB — keep the conservative pad.
+  /// PAST composition clearance: keeps the last row clear of the circular FAB.
   static const double pastClearance = 88;
 
   static const VineRhythm base = VineRhythm(

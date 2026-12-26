@@ -80,6 +80,38 @@ List<Map<String, dynamic>> _days({
   return result;
 }
 
+Future<void> _show(WidgetTester tester, KratomProvider provider) async {
+  await tester.pumpWidget(_harness(provider));
+  await tester.pumpAndSettle();
+}
+
+({List<Invocation> calls, Size size}) _vine(WidgetTester tester) {
+  final paint = tester.widget<CustomPaint>(
+    find
+        .descendant(
+          of: find.byType(LevelVine),
+          matching: find.byType(CustomPaint),
+        )
+        .first,
+  );
+  final canvas = TestRecordingCanvas();
+  paint.painter!.paint(canvas, paint.size);
+  return (
+    calls: [for (final call in canvas.invocations) call.invocation],
+    size: paint.size,
+  );
+}
+
+/// Where the vine paints its level figures: all its text above the months.
+List<Offset> _figures(WidgetTester tester) {
+  final vine = _vine(tester);
+  return [
+    for (final call in vine.calls)
+      if (call.memberName == #drawParagraph)
+        call.positionalArguments[1] as Offset,
+  ].where((at) => at.dy < vine.size.height - 24).toList();
+}
+
 void main() {
   // Tall enough for the whole page: sections below the fold are only built
   // once they are scrolled near.
@@ -315,6 +347,61 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('stats-history')), findsOneWidget);
+  });
+
+  testWidgets('under two weeks there is no level to draw', (tester) async {
+    // Three weeks on the calendar, one day in the log.
+    await _show(
+      tester,
+      await _provider(_days(from: 20, to: 20, perDay: (_) => 3)),
+    );
+    expect(find.byType(LevelVine), findsNothing);
+  });
+
+  testWidgets('a few days back are drawn but not given a level',
+      (tester) async {
+    await _show(
+      tester,
+      await _provider([
+        ..._days(from: 1, to: 10, perDay: (_) => 1),
+        ..._days(from: 32, to: 61, perDay: (_) => 3),
+      ]),
+    );
+    expect(_figures(tester), hasLength(1));
+    expect(
+      tester.getSemantics(find.byType(LevelVine)).label,
+      allOf(contains('about 3'), isNot(contains('about 1'))),
+    );
+  });
+
+  testWidgets('a busy first day back stays inside the chart', (tester) async {
+    // One line per four weeks on a phone: the last one averages the busy day
+    // away.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _show(
+      tester,
+      await _provider([
+        ..._days(from: 1, to: 1, perDay: (_) => 4),
+        ..._days(from: 23, to: 1222, perDay: (_) => 1),
+      ]),
+    );
+    for (final call in _vine(tester).calls) {
+      if (call.memberName != #drawPath) continue;
+      final path = call.positionalArguments[0] as Path;
+      expect(path.getBounds().top, greaterThanOrEqualTo(0));
+    }
+  });
+
+  testWidgets('a level that ended is named over its own days', (tester) async {
+    // Thirty days, then sixty empty ones.
+    await _show(
+      tester,
+      await _provider(_days(from: 61, to: 90, perDay: (_) => 3)),
+    );
+    final width = tester.getSize(find.byType(LevelVine)).width;
+    expect(_figures(tester).single.dx, lessThan(width / 3));
   });
 
   testWidgets('touching the vine reads out one week', (tester) async {

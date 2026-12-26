@@ -98,7 +98,6 @@ class KratomProvider with ChangeNotifier {
   }
 
   bool get isReady => _isReady;
-  bool get isLoading => !_isReady;
   List<Strain> get strains => UnmodifiableListView(_strains);
   List<Dosage> get dosages => UnmodifiableListView(_dosages);
   UserSettings get settings => _settings;
@@ -121,17 +120,9 @@ class KratomProvider with ChangeNotifier {
         for (final strain in _strains) strain.id: strain,
       })[id];
 
-  String strainLabel(String id) => getStrain(id)?.name ?? 'Unknown strain';
-
   List<Dosage> getDosagesForDate(DateTime date) {
     _indexDays();
     return [...?_byDay![startOfDay(date)]];
-  }
-
-  List<Dosage> getDosagesForDateRange(DateTime start, DateTime end) {
-    return _dosages
-        .where((dose) => inRangeInclusive(dose.timestamp, start, end))
-        .toList(growable: false);
   }
 
   double totalForDate(DateTime date) {
