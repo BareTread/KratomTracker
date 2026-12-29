@@ -402,4 +402,4 @@ no account. Export writes a file you choose to share; nothing leaves the device 
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+[MIT + No Capture 1.1 with a permanent Anthropic exclusion](LICENSE).
